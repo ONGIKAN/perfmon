@@ -1,0 +1,634 @@
+#![windows_subsystem = "windows"]
+#![allow(non_snake_case)]
+
+mod metrics;
+mod ui;
+mod winapi;
+
+use crate::metrics::{Metrics, Sampler};
+use crate::ui::{Render, ViewOptions};
+use crate::winapi::*;
+use std::ffi::c_void;
+use std::fs;
+use std::path::PathBuf;
+
+const TIMER_ID: usize = 1;
+const TRAY_ID: UINT = 1;
+const WM_TRAY: UINT = WM_USER + 100;
+const MB_OK: u32 = 0;
+const MB_ICONINFORMATION: u32 = 0x40;
+
+const ID_MS_500: u32 = 100;
+const ID_MS_1000: u32 = 101;
+const ID_MS_2000: u32 = 102;
+const ID_MS_5000: u32 = 103;
+const ID_COMPACT: u32 = 110;
+const ID_GPU: u32 = 111;
+const ID_DISKIO: u32 = 112;
+const ID_TOPMOST: u32 = 113;
+const ID_AUTOSTART: u32 = 114;
+const ID_RESET: u32 = 115;
+const ID_ABOUT: u32 = 116;
+const ID_EXIT: u32 = 117;
+
+static mut APP_PTR: *mut App = std::ptr::null_mut();
+
+fn app_ptr() -> *mut App {
+    unsafe { *std::ptr::addr_of_mut!(APP_PTR) }
+}
+fn app() -> &'static mut App {
+    unsafe { &mut *app_ptr() }
+}
+
+struct App {
+    hwnd: HWND,
+    render: Render,
+    sampler: Sampler,
+    opts: ViewOptions,
+    metrics: Metrics,
+    icon: HICON,
+    dragging: bool,
+    drag_dx: i32,
+    drag_dy: i32,
+    x: i32,
+    y: i32,
+    tick: u32,
+    visible: bool,
+}
+
+impl App {
+    fn redraw(&mut self) {
+        let h = self.render.paint(&self.metrics, &self.opts);
+        self.render.present(self.hwnd, h);
+    }
+
+    fn refresh_timer(&self) {
+        unsafe {
+            KillTimer(self.hwnd, TIMER_ID);
+            SetTimer(self.hwnd, TIMER_ID, self.opts.interval_ms, NULL);
+        }
+    }
+
+    fn set_visible(&mut self, show: bool) {
+        if self.visible == show {
+            return;
+        }
+        self.visible = show;
+        unsafe {
+            if show {
+                ShowWindow(self.hwnd, SW_SHOW);
+                self.refresh_timer();
+                self.redraw();
+            } else {
+                ShowWindow(self.hwnd, SW_HIDE);
+                KillTimer(self.hwnd, TIMER_ID);
+            }
+        }
+    }
+
+    fn move_to(&mut self, x: i32, y: i32) {
+        self.x = x;
+        self.y = y;
+        // A layered window's surface follows the window; no repaint needed while dragging.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                NULL as HWND,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    fn tray(&self, action: DWORD, tip: &str) {
+        unsafe {
+            let mut n: NOTIFYICONDATAW = z();
+            n.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as DWORD;
+            n.hWnd = self.hwnd;
+            n.uID = TRAY_ID;
+            n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+            n.uCallbackMessage = WM_TRAY;
+            n.hIcon = self.icon;
+            let t = wide(tip);
+            for (i, &c) in t.iter().take(127).enumerate() {
+                n.szTip[i] = c;
+            }
+            Shell_NotifyIconW(action, &mut n);
+        }
+    }
+
+    fn apply_menu(&mut self, id: u32) {
+        match id {
+            ID_MS_500 | ID_MS_1000 | ID_MS_2000 | ID_MS_5000 => {
+                self.opts.interval_ms = match id {
+                    ID_MS_500 => 500,
+                    ID_MS_1000 => 1000,
+                    ID_MS_2000 => 2000,
+                    _ => 5000,
+                };
+                self.refresh_timer();
+            }
+            ID_COMPACT => {
+                self.opts.compact = !self.opts.compact;
+                self.redraw();
+            }
+            ID_GPU => {
+                self.opts.gpu = !self.opts.gpu;
+                self.sampler.set_gpu(self.opts.gpu);
+                self.redraw();
+            }
+            ID_DISKIO => {
+                self.opts.disk_io = !self.opts.disk_io;
+                self.redraw();
+            }
+            ID_TOPMOST => {
+                self.opts.topmost = !self.opts.topmost;
+                unsafe {
+                    SetWindowPos(
+                        self.hwnd,
+                        if self.opts.topmost { HWND_TOPMOST } else { HWND_NOTOPMOST },
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
+            }
+            ID_AUTOSTART => {
+                self.opts.autostart = !self.opts.autostart;
+                set_autostart(self.opts.autostart);
+            }
+            ID_RESET => {
+                let (x, y) = default_position(self.render.w);
+                self.move_to(x, y);
+            }
+            ID_ABOUT => unsafe {
+                let text = wide(
+                    "PerfMon · 零依赖 Rust 系统监控器\n\n\
+                     左键拖动：移动窗口\n\
+                     双击：完整 / 精简模式\n\
+                     右键：菜单（刷新间隔、模块开关、置顶、自启）\n\
+                     托盘左键：显示 / 隐藏（隐藏时停止采样）\n\n\
+                     采样由定时器驱动，无渲染循环、无后台线程、无第三方依赖。\n\
+                     磁盘 I/O 统计需要管理员权限；GPU 数据来自 NVML。",
+                );
+                let cap = wide("关于 PerfMon");
+                MessageBoxW(self.hwnd, text.as_ptr(), cap.as_ptr(), MB_OK | MB_ICONINFORMATION);
+            },
+            ID_EXIT => unsafe {
+                PostQuitMessage(0);
+            },
+            _ => {}
+        }
+        save_config(&self.opts, self.x, self.y);
+    }
+
+    fn on_timer(&mut self) {
+        self.tick = self.tick.wrapping_add(1);
+        let every = (3000 / self.opts.interval_ms.max(1)).max(1);
+        let collect = self.tick % every == 0 || self.tick == 1;
+        self.metrics = self.sampler.sample(collect, self.opts.gpu, self.opts.disk_io);
+        self.redraw();
+        if self.tick % 10 == 0 {
+            let tip = format!(
+                "PerfMon  CPU {:.0}%  内存 {:.0}%",
+                self.metrics.cpu_total, self.metrics.mem_load
+            );
+            self.tray(NIM_MODIFY, &tip);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ config -------
+fn config_path() -> PathBuf {
+    let base = std::env::var("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir());
+    base.join("RustPerfMonitor").join("config.ini")
+}
+
+fn load_config() -> (i32, i32, ViewOptions) {
+    let mut o = ViewOptions::default();
+    let mut x = i32::MIN;
+    let mut y = i32::MIN;
+    if let Ok(text) = fs::read_to_string(config_path()) {
+        for line in text.lines() {
+            let mut it = line.splitn(2, '=');
+            let k = it.next().unwrap_or("").trim();
+            let v = it.next().unwrap_or("").trim();
+            match k {
+                "x" => x = v.parse().unwrap_or(i32::MIN),
+                "y" => y = v.parse().unwrap_or(i32::MIN),
+                "interval" => {
+                    let n: u32 = v.parse().unwrap_or(1000);
+                    if [500, 1000, 2000, 5000].contains(&n) {
+                        o.interval_ms = n;
+                    }
+                }
+                "compact" => o.compact = v == "1",
+                "gpu" => o.gpu = v == "1",
+                "diskio" => o.disk_io = v == "1",
+                "topmost" => o.topmost = v == "1",
+                _ => {}
+            }
+        }
+    }
+    o.autostart = is_autostart();
+    (x, y, o)
+}
+
+fn save_config(o: &ViewOptions, x: i32, y: i32) {
+    let text = format!(
+        "x={}\ny={}\ninterval={}\ncompact={}\ngpu={}\ndiskio={}\ntopmost={}\n",
+        x,
+        y,
+        o.interval_ms,
+        o.compact as u8,
+        o.gpu as u8,
+        o.disk_io as u8,
+        o.topmost as u8,
+    );
+    let p = config_path();
+    if let Some(dir) = p.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let _ = fs::write(p, text);
+}
+
+fn is_autostart() -> bool {
+    unsafe {
+        let path = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
+        let name = wide("RustPerfMonitor");
+        let mut key: HKEY = NULL;
+        if RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_QUERY_VALUE, &mut key) != 0 {
+            return false;
+        }
+        let mut size: DWORD = 0;
+        let r = RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut size,
+        );
+        RegCloseKey(key);
+        r == 0
+    }
+}
+
+fn set_autostart(on: bool) {
+    unsafe {
+        let path = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
+        let name = wide("RustPerfMonitor");
+        let mut key: HKEY = NULL;
+        if RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_SET_VALUE | KEY_WRITE, &mut key) != 0 {
+            return;
+        }
+        if on {
+            if let Ok(exe) = std::env::current_exe() {
+                let exe_str = exe.to_string_lossy().to_string();
+                let mut v = wide(&exe_str);
+                if v.last() != Some(&0) {
+                    v.push(0);
+                }
+                RegSetValueExW(
+                    key,
+                    name.as_ptr(),
+                    0,
+                    REG_SZ,
+                    v.as_ptr() as *const BYTE,
+                    (v.len() * 2) as DWORD,
+                );
+            }
+        } else {
+            RegDeleteValueW(key, name.as_ptr());
+        }
+        RegCloseKey(key);
+    }
+}
+
+// -------------------------------------------------------------------- menu -------
+unsafe fn show_menu(hwnd: HWND, o: &ViewOptions) -> Option<u32> {
+    let menu = CreatePopupMenu();
+    if menu.is_null() {
+        return None;
+    }
+    macro_rules! item {
+        ($m:expr, $id:expr, $text:expr, $checked:expr) => {{
+            let t = wide($text);
+            let f = MF_STRING | if $checked { MF_CHECKED } else { 0 };
+            AppendMenuW($m, f, $id as usize, t.as_ptr());
+        }};
+    }
+    let sub = CreatePopupMenu();
+    item!(sub, ID_MS_500, "0.5 秒（更灵敏）", o.interval_ms == 500);
+    item!(sub, ID_MS_1000, "1 秒（推荐）", o.interval_ms == 1000);
+    item!(sub, ID_MS_2000, "2 秒", o.interval_ms == 2000);
+    item!(sub, ID_MS_5000, "5 秒（最省电）", o.interval_ms == 5000);
+    let t = wide("刷新间隔");
+    AppendMenuW(menu, MF_POPUP, sub as usize, t.as_ptr());
+    let t = wide("");
+    AppendMenuW(menu, MF_SEPARATOR, 0, t.as_ptr());
+    item!(menu, ID_COMPACT, "精简模式", o.compact);
+    item!(menu, ID_GPU, "GPU 监控 (NVML)", o.gpu);
+    item!(menu, ID_DISKIO, "磁盘 I/O 统计（需管理员）", o.disk_io);
+    item!(menu, ID_TOPMOST, "窗口置顶", o.topmost);
+    item!(menu, ID_AUTOSTART, "开机自启", o.autostart);
+    AppendMenuW(menu, MF_SEPARATOR, 0, t.as_ptr());
+    item!(menu, ID_RESET, "重置位置", false);
+    item!(menu, ID_ABOUT, "关于 / 操作说明", false);
+    AppendMenuW(menu, MF_SEPARATOR, 0, t.as_ptr());
+    item!(menu, ID_EXIT, "退出", false);
+
+    let mut p: POINT = z();
+    GetCursorPos(&mut p);
+    SetForegroundWindow(hwnd);
+    let cmd = TrackPopupMenu(
+        menu,
+        TPM_LEFTALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+        p.x,
+        p.y,
+        0,
+        hwnd,
+        std::ptr::null(),
+    );
+    DestroyMenu(menu);
+    if cmd > 0 { Some(cmd as u32) } else { None }
+}
+
+// --------------------------------------------------------------- window proc ------
+unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) -> LRESULT {
+    if app_ptr().is_null() {
+        return DefWindowProcW(hwnd, msg, w, l);
+    }
+    match msg {
+        WM_TIMER if w == TIMER_ID => {
+            app().on_timer();
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_PAINT => 0,
+        WM_NCHITTEST => HTCLIENT,
+        WM_LBUTTONDOWN => {
+            let mut p: POINT = z();
+            GetCursorPos(&mut p);
+            let mut r: RECT = z();
+            GetWindowRect(hwnd, &mut r);
+            let a = app();
+            a.dragging = true;
+            a.drag_dx = p.x - r.left;
+            a.drag_dy = p.y - r.top;
+            SetCapture(hwnd);
+            0
+        }
+        WM_MOUSEMOVE if w & MK_LBUTTON != 0 => {
+            let mut p: POINT = z();
+            GetCursorPos(&mut p);
+            let dragging = app().dragging;
+            if dragging {
+                let (dx, dy) = {
+                    let a = app();
+                    (a.drag_dx, a.drag_dy)
+                };
+                app().move_to(p.x - dx, p.y - dy);
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            ReleaseCapture();
+            let (x, y, o) = {
+                let a = app();
+                a.dragging = false;
+                (a.x, a.y, a.opts.clone())
+            };
+            save_config(&o, x, y);
+            0
+        }
+        WM_LBUTTONDBLCLK => {
+            let a = app();
+            a.opts.compact = !a.opts.compact;
+            a.redraw();
+            let (x, y, o) = (a.x, a.y, a.opts.clone());
+            save_config(&o, x, y);
+            0
+        }
+        WM_RBUTTONUP | WM_CONTEXTMENU => {
+            let (h, o) = {
+                let a = app();
+                (a.hwnd, a.opts.clone())
+            };
+            if let Some(id) = show_menu(h, &o) {
+                app().apply_menu(id);
+            }
+            0
+        }
+        WM_TRAY => {
+            let low = (l & 0xFFFF) as u32;
+            if low == WM_LBUTTONUP || low == WM_LBUTTONDBLCLK {
+                let visible = app().visible;
+                app().set_visible(!visible);
+            } else if low == WM_RBUTTONUP || low == WM_CONTEXTMENU {
+                let (h, o) = {
+                    let a = app();
+                    (a.hwnd, a.opts.clone())
+                };
+                if let Some(id) = show_menu(h, &o) {
+                    app().apply_menu(id);
+                }
+            }
+            0
+        }
+        WM_DPICHANGED => {
+            let a = app();
+            let scale = system_scale();
+            if (scale - a.render.scale).abs() > 0.01 {
+                if let Some(r) = Render::new(scale) {
+                    a.render = r;
+                    a.redraw();
+                }
+            }
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, w, l),
+    }
+}
+
+// ------------------------------------------------------------------- startup -----
+fn work_area() -> RECT {
+    unsafe {
+        let mut r: RECT = z();
+        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut _ as *mut c_void, 0) == 0 {
+            r.left = 0;
+            r.top = 0;
+            r.right = GetSystemMetrics(SM_CXSCREEN);
+            r.bottom = GetSystemMetrics(SM_CYSCREEN);
+        }
+        r
+    }
+}
+
+fn default_position(w: i32) -> (i32, i32) {
+    let r = work_area();
+    (r.right - w - 12, r.top + 12)
+}
+
+fn system_scale() -> f32 {
+    unsafe {
+        let dc = GetDC(NULL as HWND);
+        let dpi = GetDeviceCaps(dc, LOGPIXELSX);
+        ReleaseDC(NULL as HWND, dc);
+        (dpi as f32 / 96.0).clamp(0.75, 3.0)
+    }
+}
+
+fn enable_dpi_awareness() {
+    unsafe {
+        let lib = LoadLibraryW(wide("user32.dll").as_ptr());
+        if !lib.is_null() {
+            let p = GetProcAddress(lib, b"SetProcessDpiAwarenessContext\0".as_ptr());
+            if !p.is_null() {
+                type SetCtx = unsafe extern "system" fn(*mut c_void) -> BOOL;
+                let f: SetCtx = std::mem::transmute_copy(&p);
+                if f(-4isize as *mut c_void) != 0 {
+                    return;
+                }
+            }
+        }
+        SetProcessDPIAware();
+    }
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|info| {
+        let text = format!("PerfMon panic: {}\n", info);
+        let _ = fs::write(std::env::temp_dir().join("perfmon_panic.log"), text);
+    }));
+
+    unsafe {
+        enable_dpi_awareness();
+        SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+
+        let mutex = CreateMutexW(NULL, TRUE, wide("Local\\RustPerfMonitorSingleton").as_ptr());
+        if !mutex.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
+            let t = wide("PerfMon 已经在运行中（查看屏幕右上角或系统托盘）。");
+            let c = wide("PerfMon");
+            MessageBoxW(NULL as HWND, t.as_ptr(), c.as_ptr(), MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+    }
+
+    let scale = system_scale();
+    let (mut x, mut y, opts) = load_config();
+    let Some(render) = Render::new(scale) else {
+        unsafe {
+            let t = wide("无法创建绘图资源，程序退出。");
+            let c = wide("PerfMon");
+            MessageBoxW(NULL as HWND, t.as_ptr(), c.as_ptr(), MB_OK);
+        }
+        return;
+    };
+    let wa = work_area();
+    if x == i32::MIN || y == i32::MIN || x < wa.left - 200 || x > wa.right - 40 || y < wa.top - 200 || y > wa.bottom - 40 {
+        (x, y) = default_position(render.w);
+    }
+
+    let mut sampler = Sampler::new(opts.gpu);
+    // Prime the delta-based counters so the very first frame shows real numbers.
+    let _ = sampler.sample(true, opts.gpu, opts.disk_io);
+    unsafe { Sleep(180) };
+    let metrics = sampler.sample(true, opts.gpu, opts.disk_io);
+
+    unsafe {
+        let hinst = GetModuleHandleW(std::ptr::null());
+        let cls_name = wide("PerfMonWindowClass");
+        let title = wide("PerfMon");
+        let mut wc: WNDCLASSEXW = z();
+        wc.cbSize = std::mem::size_of::<WNDCLASSEXW>() as UINT;
+        wc.style = CS_DBLCLKS;
+        wc.lpfnWndProc = Some(wnd_proc as WndProc);
+        wc.hInstance = hinst;
+        wc.hCursor = LoadCursorW(NULL as HINSTANCE, IDC_ARROW as *const WCHAR);
+        wc.lpszClassName = cls_name.as_ptr();
+        if RegisterClassExW(&wc) == 0 {
+            let t = wide("窗口类注册失败。");
+            let c = wide("PerfMon");
+            MessageBoxW(NULL as HWND, t.as_ptr(), c.as_ptr(), MB_OK);
+            return;
+        }
+        let mut ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        if opts.topmost {
+            ex |= WS_EX_TOPMOST;
+        }
+        let hwnd = CreateWindowExW(
+            ex,
+            cls_name.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP,
+            x,
+            y,
+            render.w,
+            (720.0 * scale) as i32,
+            NULL as HWND,
+            NULL,
+            hinst,
+            NULL,
+        );
+        if hwnd.is_null() {
+            let t = wide("窗口创建失败。");
+            let c = wide("PerfMon");
+            MessageBoxW(NULL as HWND, t.as_ptr(), c.as_ptr(), MB_OK);
+            return;
+        }
+
+        let icon = LoadIconW(NULL as HINSTANCE, IDI_APPLICATION as *const WCHAR);
+        let app_box = Box::new(App {
+            hwnd,
+            render,
+            sampler,
+            opts,
+            metrics,
+            icon,
+            dragging: false,
+            drag_dx: 0,
+            drag_dy: 0,
+            x,
+            y,
+            tick: 0,
+            visible: true,
+        });
+        APP_PTR = Box::into_raw(app_box);
+
+        let a = app();
+        a.tray(NIM_ADD, "PerfMon 正在监控");
+        a.refresh_timer();
+        ShowWindow(hwnd, SW_SHOW);
+        a.redraw();
+
+        loop {
+            let mut msg: MSG = z();
+            let r = GetMessageW(&mut msg, NULL as HWND, 0, 0);
+            if r <= 0 {
+                break;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        let a = app();
+        a.tray(NIM_DELETE, "");
+        let (cx, cy, co) = (a.x, a.y, a.opts.clone());
+        save_config(&co, cx, cy);
+        let p = app_ptr();
+        APP_PTR = std::ptr::null_mut();
+        drop(Box::from_raw(p));
+    }
+}
