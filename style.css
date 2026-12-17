@@ -479,6 +479,67 @@ h3 {
   color: var(--accent);
 }
 
+/* ---------- 版本徽标 ---------- */
+.version-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-bottom: 18px;
+  padding: 4px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  border: 1px solid var(--border-strong);
+  background: var(--accent-soft);
+}
+
+/* ---------- 更新记录 ---------- */
+.release-list {
+  list-style: none;
+  display: grid;
+  gap: 14px;
+}
+
+.release {
+  border: 1px solid var(--border);
+  padding: 22px 24px;
+  background: var(--panel);
+}
+
+.release-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.release-ver {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.release-date {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.release ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.release li {
+  list-style: square;
+}
+
 /* ---------- 兼容性 ---------- */
 .compat-grid {
   display: grid;

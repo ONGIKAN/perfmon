@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PerfMon — 零依赖的 Windows 悬浮系统性能监控器</title>
-  <meta name="description" content="PerfMon 是单个约 210 KB 的 Windows 悬浮性能监控器：零依赖、无后台线程、无渲染循环、无需安装。监控 CPU、内存、GPU、磁盘、网络与进程。" />
+  <meta name="description" content="PerfMon 是单个约 350 KB（Release 实测 347 KiB）的 Windows 悬浮性能监控器：零依赖、无后台线程、无渲染循环、无需安装。监控 CPU、内存、GPU、磁盘、网络与进程。" />
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="./style.css" />
 </head>
@@ -18,6 +18,7 @@
       <a href="#features">特性</a>
       <a href="#usage">操作</a>
       <a href="#getting-started">快速上手</a>
+      <a href="#changelog">更新记录</a>
       <a href="#compatibility">兼容性</a>
       <a class="nav-github" href="https://github.com/ONGIKAN/perfmon" target="_blank" rel="noreferrer">GitHub</a>
     </nav>
@@ -28,14 +29,15 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
+        <p class="version-badge">v1.0.1</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
-          单个约 <span class="num">210 KB</span> 的 exe，无渲染循环、无后台线程、无第三方库；
+          单个约 <span class="num">350 KB</span>（Release 实测 347 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
           双击运行，无需安装。
         </p>
         <ul class="hero-meta" aria-label="核心特性">
           <li>零依赖</li>
-          <li>~210 KB</li>
+          <li>~350 KB（347 KiB）</li>
           <li>无后台线程</li>
           <li>无渲染循环</li>
           <li>无需安装</li>
@@ -182,11 +184,34 @@
         <aside class="download-card">
           <p class="download-os">Windows</p>
           <h3>PerfMon.exe</h3>
-          <p class="download-meta">x64 · 未压缩约 210 KB · 免安装</p>
+          <p class="download-meta">x64 · 约 350 KB（Release 实测 347 KiB）· 免安装</p>
           <p class="download-desc">纯 Win32 + GDI，手写 FFI 绑定，无任何外部 crate。</p>
           <a class="btn btn-primary" href="https://github.com/ONGIKAN/perfmon/releases/latest">下载最新版本</a>
           <p class="download-note">全部版本历史见 <a href="https://github.com/ONGIKAN/perfmon/releases" target="_blank" rel="noreferrer">GitHub Releases</a>。</p>
         </aside>
+      </div>
+    </section>
+
+    <!-- 更新记录 -->
+    <section class="section" id="changelog">
+      <div class="section-head">
+        <p class="eyebrow"><span class="dot"></span>更新记录</p>
+        <h2>版本记录</h2>
+      </div>
+      <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.1</span>
+            <span class="release-date">2026-12-18</span>
+          </div>
+          <ul>
+            <li>开机自启注册表路径首尾补双引号，含空格 / 括号的路径不再被空格截断解析。</li>
+            <li>单实例互斥体创建失败时弹窗提示并退出，并关闭互斥句柄。</li>
+            <li>磁盘枚举逐盘容错，单盘失败不拖累其余盘。</li>
+            <li>GPU 历史曲线不再补零，避免掉零断崖。</li>
+            <li>文档对齐：移除实现中不存在的 CPU 功耗估算表述。</li>
+          </ul>
+        </article>
       </div>
     </section>
 
