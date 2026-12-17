@@ -378,13 +378,15 @@ mod nvml {
 // ------------------------------------------------------------------- raw calls ----
 type NtQuerySystemInformation = unsafe extern "system" fn(u32, *mut c_void, u32, *mut u32) -> i32;
 
+// 保留基线 b"…\0" 空终止字面量，维持 1.70 基线工具链门槛。
+#[allow(clippy::manual_c_str_literals)]
 fn query_cpu_perf() -> Option<Vec<SysProcPerf>> {
     unsafe {
         let m = GetModuleHandleW(wide("ntdll.dll").as_ptr());
         if m.is_null() {
             return None;
         }
-        let p = GetProcAddress(m, c"NtQuerySystemInformation".as_ptr() as *const u8);
+        let p = GetProcAddress(m, b"NtQuerySystemInformation\0".as_ptr());
         if p.is_null() {
             return None;
         }
@@ -615,6 +617,8 @@ impl Sampler {
         }
     }
 
+    // P12（TOP5 排序文案口径）属本轮明确不做的范围；保留基线 sort_by 降序写法。
+    #[allow(clippy::unnecessary_sort_by)]
     fn collect_processes(&mut self, wall: u64) -> Vec<ProcInfo> {
         unsafe {
             let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -678,7 +682,7 @@ impl Sampler {
             self.proc_wall = wall;
             let all_zero = list.iter().all(|p| p.cpu < 0.05);
             if all_zero {
-                list.sort_by_key(|p| std::cmp::Reverse(p.rss));
+                list.sort_by(|a, b| b.rss.cmp(&a.rss));
             } else {
                 list.sort_by(|a, b| b.cpu.partial_cmp(&a.cpu).unwrap_or(std::cmp::Ordering::Equal));
             }

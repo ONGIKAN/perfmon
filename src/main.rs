@@ -187,13 +187,15 @@ impl App {
         save_config(&self.opts, self.x, self.y);
     }
 
+    // 保留基线取模写法（is_multiple_of 稳定于 1.87，高于 1.70 基线门槛）。
+    #[allow(clippy::manual_is_multiple_of)]
     fn on_timer(&mut self) {
         self.tick = self.tick.wrapping_add(1);
         let every = (3000 / self.opts.interval_ms.max(1)).max(1);
-        let collect = self.tick.is_multiple_of(every) || self.tick == 1;
+        let collect = self.tick % every == 0 || self.tick == 1;
         self.metrics = self.sampler.sample(collect, self.opts.gpu, self.opts.disk_io);
         self.redraw();
-        if self.tick.is_multiple_of(10) {
+        if self.tick % 10 == 0 {
             let tip = format!(
                 "PerfMon  CPU {:.0}%  内存 {:.0}%",
                 self.metrics.cpu_total, self.metrics.mem_load
@@ -506,11 +508,13 @@ fn system_scale() -> f32 {
     }
 }
 
+// 保留基线 b"…\0" 空终止字面量，维持 1.70 基线工具链门槛。
+#[allow(clippy::manual_c_str_literals)]
 fn enable_dpi_awareness() {
     unsafe {
         let lib = LoadLibraryW(wide("user32.dll").as_ptr());
         if !lib.is_null() {
-            let p = GetProcAddress(lib, c"SetProcessDpiAwarenessContext".as_ptr() as *const u8);
+            let p = GetProcAddress(lib, b"SetProcessDpiAwarenessContext\0".as_ptr());
             if !p.is_null() {
                 type SetCtx = unsafe extern "system" fn(*mut c_void) -> BOOL;
                 let f: SetCtx = std::mem::transmute_copy(&p);

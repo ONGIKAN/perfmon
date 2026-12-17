@@ -1,6 +1,7 @@
 //! Raw Win32 FFI. Intentionally crate-free: the whole program links only against
 //! system DLLs that ship with Windows. This keeps the binary tiny and startup instant.
-#![allow(non_snake_case, non_camel_case_types, dead_code)]
+// 类型别名沿用 Win32 原名（HANDLE/BOOL/DWORD…），跨语言对齐需要，不做驼峰改写；仅本模块局部放行。
+#![allow(non_snake_case, non_camel_case_types, dead_code, clippy::upper_case_acronyms)]
 
 use std::ffi::c_void;
 
@@ -669,6 +670,8 @@ pub unsafe fn z<T>() -> T {
 }
 
 /// Get a Unicode registry string (REG_SZ / REG_EXPAND_SZ).
+// P11（注册表类型校验）属本轮明确不做的范围；保留基线 chunks_exact(2) 写法，尾字节按丢失处理。
+#[allow(clippy::chunks_exact_to_as_chunks)]
 pub fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> {
     unsafe {
         let mut key: HKEY = NULL;
@@ -697,10 +700,9 @@ pub fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> {
         if r2 != 0 {
             return None;
         }
-        let (chunks, _tail) = bytes[..size as usize].as_chunks::<2>();
-        let units: Vec<u16> = chunks
-            .iter()
-            .map(|c| u16::from_le_bytes(*c))
+        let units: Vec<u16> = bytes[..size as usize]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         Some(from_wide(&units))
     }

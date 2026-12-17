@@ -203,6 +203,8 @@ impl Render {
         }
     }
 
+    // GDI 文本绘制辅助函数既有签名参数较多；补丁版不做参数打包重构，仅此函数局部放行。
+    #[allow(clippy::too_many_arguments)]
     fn text(&self, x: i32, y: i32, w: i32, h: i32, s: &str, fi: usize, c: COLORREF, right: bool) {
         unsafe {
             let old = SelectObject(self.mem_dc, self.fonts[fi]);
