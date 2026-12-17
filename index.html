@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PerfMon — 零依赖的 Windows 悬浮系统性能监控器</title>
+  <meta name="description" content="PerfMon 是单个约 210 KB 的 Windows 悬浮性能监控器：零依赖、无后台线程、无渲染循环、无需安装。监控 CPU、内存、GPU、磁盘、网络与进程。" />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="site-head">
+    <a class="brand" href="./">
+      <span class="brand-name">PerfMon</span>
+      <span class="brand-tag">Win32 · GDI</span>
+    </a>
+    <nav class="site-nav" aria-label="主导航">
+      <a href="#features">特性</a>
+      <a href="#usage">操作</a>
+      <a href="#getting-started">快速上手</a>
+      <a href="#compatibility">兼容性</a>
+      <a class="nav-github" href="https://github.com/ONGIKAN/perfmon" target="_blank" rel="noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero" id="hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
+        <h1>零依赖的系统<br />性能监控器</h1>
+        <p class="lede">
+          单个约 <span class="num">210 KB</span> 的 exe，无渲染循环、无后台线程、无第三方库；
+          双击运行，无需安装。
+        </p>
+        <ul class="hero-meta" aria-label="核心特性">
+          <li>零依赖</li>
+          <li>~210 KB</li>
+          <li>无后台线程</li>
+          <li>无渲染循环</li>
+          <li>无需安装</li>
+        </ul>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/ONGIKAN/perfmon/releases/latest">
+            下载 PerfMon.exe
+          </a>
+          <a class="btn" href="https://github.com/ONGIKAN/perfmon" target="_blank" rel="noreferrer">
+            查看源码
+          </a>
+        </div>
+      </div>
+      <figure class="hero-shot">
+        <img
+          src="./assets/screenshot.png"
+          alt="PerfMon 悬浮监控窗口：CPU 占用直方图、内存、GPU、磁盘、网络、进程 TOP5 等模块的实时数据"
+          width="360"
+          height="812"
+        />
+        <figcaption>PerfMon 运行界面（悬浮于屏幕右上角）</figcaption>
+      </figure>
+    </section>
+
+    <!-- 特性模块 -->
+    <section class="section" id="features">
+      <div class="section-head">
+        <p class="eyebrow"><span class="dot"></span>模块</p>
+        <h2>七个监控模块，覆盖整机状态</h2>
+        <p class="section-sub">所有指标由主线程定时采样，空闲时不渲染、不占 CPU。</p>
+      </div>
+      <div class="cards">
+        <article class="card">
+          <p class="card-no">01</p>
+          <h3>CPU 处理器</h3>
+          <p>总占用率 + 每核占用 + 实时占用直方图（历史曲线），显示逻辑核心数与当前频率。</p>
+        </article>
+        <article class="card">
+          <p class="card-no">02</p>
+          <h3>内存</h3>
+          <p>已用 / 总量 + 百分比 + 进度条，显示可用内存与已缓存。</p>
+        </article>
+        <article class="card">
+          <p class="card-no">03</p>
+          <h3>GPU</h3>
+          <p>通过 NVML 读取占用率、显存、温度、功耗、风扇转速、核心 / 显存频率。（需 NVIDIA）</p>
+        </article>
+        <article class="card">
+          <p class="card-no">04</p>
+          <h3>磁盘</h3>
+          <p>各分卷已用 / 总量、读写速率与历史曲线。</p>
+        </article>
+        <article class="card">
+          <p class="card-no">05</p>
+          <h3>网络</h3>
+          <p>上下行实时速率、历史曲线、网卡与链路速率。</p>
+        </article>
+        <article class="card">
+          <p class="card-no">06</p>
+          <h3>进程 TOP 5</h3>
+          <p>按 CPU 占用排序的前 5 名进程及其内存占用。</p>
+        </article>
+        <article class="card">
+          <p class="card-no">07</p>
+          <h3>杂项</h3>
+          <p>开机时长、进程 / 线程 / 句柄数、电量与电源来源。</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 操作说明 -->
+    <section class="section" id="usage">
+      <div class="section-head">
+        <p class="eyebrow"><span class="dot"></span>操作</p>
+        <h2>鼠标与托盘操作</h2>
+        <p class="section-sub">窗口可随处拖动，位置自动记忆；双击在完整 / 精简模式间切换。</p>
+      </div>
+      <div class="usage-table">
+        <div class="usage-row">
+          <span class="key">左键拖动</span>
+          <p>移动窗口（位置自动记忆）</p>
+        </div>
+        <div class="usage-row">
+          <span class="key">双击窗口</span>
+          <p>完整 / 精简模式切换</p>
+        </div>
+        <div class="usage-row">
+          <span class="key">右键窗口</span>
+          <p>菜单：刷新间隔、模块开关、置顶、开机自启、重置位置、关于、退出</p>
+        </div>
+        <div class="usage-row">
+          <span class="key">托盘左键</span>
+          <p>显示 / 隐藏（隐藏时停止采样，几乎不耗电）</p>
+        </div>
+        <div class="usage-row">
+          <span class="key">托盘右键</span>
+          <p>同上菜单</p>
+        </div>
+      </div>
+
+      <h3 class="menu-title">菜单项</h3>
+      <ul class="rules">
+        <li><strong>刷新间隔</strong> — 0.5 秒 / 1 秒（推荐）/ 2 秒 / 5 秒（最省电）</li>
+        <li><strong>精简模式</strong> — 只保留核心指标</li>
+        <li><strong>GPU 监控 (NVML)</strong> — 需要 NVIDIA 显卡与驱动</li>
+        <li><strong>磁盘 I/O 统计</strong> — 需要以管理员身份运行</li>
+        <li><strong>窗口置顶</strong> — 始终在其他窗口之上</li>
+        <li><strong>开机自启</strong> — 写入 <span class="mono">HKCU\Software\Microsoft\Windows\CurrentVersion\Run</span></li>
+        <li><strong>重置位置</strong> — 回到屏幕右上角</li>
+      </ul>
+    </section>
+
+    <!-- 快速上手 -->
+    <section class="section" id="getting-started">
+      <div class="section-head">
+        <p class="eyebrow"><span class="dot"></span>快速上手</p>
+        <h2>三步开始监控</h2>
+        <p class="section-sub">免安装绿色程序，解压即用。</p>
+      </div>
+      <div class="start">
+        <ol class="steps">
+          <li class="step">
+            <p class="step-no">01</p>
+            <div class="step-body">
+              <h3>下载</h3>
+              <p>从 Releases 下载 <span class="mono">PerfMon.exe</span>（始终指向最新版本，不锁定旧版本号）。</p>
+            </div>
+          </li>
+          <li class="step">
+            <p class="step-no">02</p>
+            <div class="step-body">
+              <h3>运行</h3>
+              <p>双击运行，窗口默认出现在屏幕右上角，可随处拖动。</p>
+            </div>
+          </li>
+          <li class="step">
+            <p class="step-no">03</p>
+            <div class="step-body">
+              <h3>无需安装</h3>
+              <p>单文件绿色程序；窗口位置与各项开关持久化到 <span class="mono">%APPDATA%\RustPerfMonitor\config.ini</span>。</p>
+            </div>
+          </li>
+        </ol>
+        <aside class="download-card">
+          <p class="download-os">Windows</p>
+          <h3>PerfMon.exe</h3>
+          <p class="download-meta">x64 · 未压缩约 210 KB · 免安装</p>
+          <p class="download-desc">纯 Win32 + GDI，手写 FFI 绑定，无任何外部 crate。</p>
+          <a class="btn btn-primary" href="https://github.com/ONGIKAN/perfmon/releases/latest">下载最新版本</a>
+          <p class="download-note">全部版本历史见 <a href="https://github.com/ONGIKAN/perfmon/releases" target="_blank" rel="noreferrer">GitHub Releases</a>。</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 兼容性与实现要点 -->
+    <section class="section" id="compatibility">
+      <div class="section-head">
+        <p class="eyebrow"><span class="dot"></span>兼容性</p>
+        <h2>运行环境与实现要点</h2>
+      </div>
+      <div class="compat-grid">
+        <div class="compat-col">
+          <h3>兼容性说明</h3>
+          <ul class="rules">
+            <li>Windows 10 / 11（x64）；需要 Vista+ 的 API，但仅针对 10/11 测试。</li>
+            <li>GPU 模块依赖 <span class="mono">nvml.dll</span>（随 NVIDIA 驱动安装）；不存在时该模块自动隐藏。</li>
+            <li>磁盘 I/O 统计需要管理员权限，否则该模块自动隐藏。</li>
+            <li>开机自启写入 <span class="mono">HKCU</span> Run 键。</li>
+          </ul>
+        </div>
+        <div class="compat-col">
+          <h3>实现要点</h3>
+          <ul class="rules">
+            <li>纯 Win32 + GDI，手写 FFI 绑定（<span class="mono">src/winapi.rs</span>），无任何外部 crate。</li>
+            <li>分层窗口（<span class="mono">WS_EX_LAYERED</span>）直接贴位图，无闪烁。</li>
+            <li>事件驱动：采样由 <span class="mono">SetTimer</span> 驱动，空闲时不渲染、不占 CPU；进程以 <span class="mono">BELOW_NORMAL_PRIORITY_CLASS</span> 运行。</li>
+            <li>无后台线程：增量计数器在主线程采样即可。</li>
+            <li>DPI 感知：Per-Monitor V2，缩放变化时重建绘图资源。</li>
+            <li>单实例：命名互斥体防止重复启动。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="foot-brand">
+      <span class="brand-name">PerfMon</span>
+      <p>零依赖的 Windows 悬浮系统性能监控器 · MIT 许可</p>
+    </div>
+    <div class="foot-links">
+      <a href="https://github.com/ONGIKAN/perfmon" target="_blank" rel="noreferrer">源码仓库</a>
+      <a href="https://github.com/ONGIKAN/perfmon/releases" target="_blank" rel="noreferrer">Releases</a>
+      <a href="https://github.com/ONGIKAN/perfmon/issues" target="_blank" rel="noreferrer">Issues</a>
+    </div>
+    <p class="foot-note">ONGIKAN / PerfMon · built with Win32 + GDI + Rust</p>
+  </footer>
+</body>
+</html>
