@@ -190,10 +190,10 @@ impl App {
     fn on_timer(&mut self) {
         self.tick = self.tick.wrapping_add(1);
         let every = (3000 / self.opts.interval_ms.max(1)).max(1);
-        let collect = self.tick % every == 0 || self.tick == 1;
+        let collect = self.tick.is_multiple_of(every) || self.tick == 1;
         self.metrics = self.sampler.sample(collect, self.opts.gpu, self.opts.disk_io);
         self.redraw();
-        if self.tick % 10 == 0 {
+        if self.tick.is_multiple_of(10) {
             let tip = format!(
                 "PerfMon  CPU {:.0}%  内存 {:.0}%",
                 self.metrics.cpu_total, self.metrics.mem_load
@@ -254,9 +254,24 @@ fn save_config(o: &ViewOptions, x: i32, y: i32) {
     );
     let p = config_path();
     if let Some(dir) = p.parent() {
-        let _ = fs::create_dir_all(dir);
+        if let Err(e) = fs::create_dir_all(dir) {
+            log_config_failure(&format!("create_dir_all 失败: {e}"));
+        }
     }
-    let _ = fs::write(p, text);
+    if let Err(e) = fs::write(p, text) {
+        log_config_failure(&format!("写入 config.ini 失败: {e}"));
+    }
+}
+
+// 配置写盘失败时追加到 panic 日志，与 main() 中注册的钩子同文件留痕，不静默丢弃。
+fn log_config_failure(msg: &str) {
+    let path = std::env::temp_dir().join("perfmon_panic.log");
+    let text = format!("PerfMon config: {msg}\n");
+    let mut f = match fs::OpenOptions::new().create(true).append(true).open(path) {
+        Ok(f) => f,
+        Err(_) => return,
+    };
+    let _ = std::io::Write::write_all(&mut f, text.as_bytes());
 }
 
 fn is_autostart() -> bool {
@@ -291,7 +306,8 @@ fn set_autostart(on: bool) {
         }
         if on {
             if let Ok(exe) = std::env::current_exe() {
-                let exe_str = exe.to_string_lossy().to_string();
+                // Run 键约定：含空格/括号的路径必须首尾包双引号，否则系统按空格截断解析。
+                let exe_str = format!("\"{}\"", exe.to_string_lossy());
                 let mut v = wide(&exe_str);
                 if v.last() != Some(&0) {
                     v.push(0);
@@ -494,7 +510,7 @@ fn enable_dpi_awareness() {
     unsafe {
         let lib = LoadLibraryW(wide("user32.dll").as_ptr());
         if !lib.is_null() {
-            let p = GetProcAddress(lib, b"SetProcessDpiAwarenessContext\0".as_ptr());
+            let p = GetProcAddress(lib, c"SetProcessDpiAwarenessContext".as_ptr() as *const u8);
             if !p.is_null() {
                 type SetCtx = unsafe extern "system" fn(*mut c_void) -> BOOL;
                 let f: SetCtx = std::mem::transmute_copy(&p);
@@ -518,10 +534,17 @@ fn main() {
         SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
 
         let mutex = CreateMutexW(NULL, TRUE, wide("Local\\RustPerfMonitorSingleton").as_ptr());
-        if !mutex.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
+        if mutex.is_null() {
+            let t = wide("无法创建单实例互斥体，程序退出。");
+            let c = wide("PerfMon");
+            MessageBoxW(NULL as HWND, t.as_ptr(), c.as_ptr(), MB_OK);
+            return;
+        }
+        if GetLastError() == ERROR_ALREADY_EXISTS {
             let t = wide("PerfMon 已经在运行中（查看屏幕右上角或系统托盘）。");
             let c = wide("PerfMon");
             MessageBoxW(NULL as HWND, t.as_ptr(), c.as_ptr(), MB_OK | MB_ICONINFORMATION);
+            CloseHandle(mutex);
             return;
         }
     }

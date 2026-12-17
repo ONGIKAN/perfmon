@@ -368,7 +368,7 @@ impl Render {
                 );
             }
         }
-        self.y += rows as i32 * row_h + self.px(7.0);
+        self.y += rows * row_h + self.px(7.0);
     }
 
     fn header(&mut self, m: &Metrics) {

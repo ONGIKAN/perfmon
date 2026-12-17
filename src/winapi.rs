@@ -697,9 +697,10 @@ pub fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> {
         if r2 != 0 {
             return None;
         }
-        let units: Vec<u16> = bytes[..size as usize]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        let (chunks, _tail) = bytes[..size as usize].as_chunks::<2>();
+        let units: Vec<u16> = chunks
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .collect();
         Some(from_wide(&units))
     }

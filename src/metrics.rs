@@ -299,8 +299,10 @@ mod nvml {
                 }
                 if !got_mem {
                     if let Some(f) = self.mem2 {
-                        let mut m = MemV2::default();
-                        m.version = (2u32 << 24) | std::mem::size_of::<MemV2>() as u32;
+                        let mut m = MemV2 {
+                            version: (2u32 << 24) | std::mem::size_of::<MemV2>() as u32,
+                            ..MemV2::default()
+                        };
                         if f(self.dev, &mut m) == 0 {
                             g.mem_total = m.total;
                             g.mem_used = m.used;
@@ -382,7 +384,7 @@ fn query_cpu_perf() -> Option<Vec<SysProcPerf>> {
         if m.is_null() {
             return None;
         }
-        let p = GetProcAddress(m, b"NtQuerySystemInformation\0".as_ptr());
+        let p = GetProcAddress(m, c"NtQuerySystemInformation".as_ptr() as *const u8);
         if p.is_null() {
             return None;
         }
@@ -575,7 +577,7 @@ impl Sampler {
                     NULL,
                 );
                 if h.is_null() || h == INVALID_HANDLE_VALUE {
-                    break;
+                    continue;
                 }
                 self.disk_handles.push(h);
             }
@@ -676,7 +678,7 @@ impl Sampler {
             self.proc_wall = wall;
             let all_zero = list.iter().all(|p| p.cpu < 0.05);
             if all_zero {
-                list.sort_by(|a, b| b.rss.cmp(&a.rss));
+                list.sort_by_key(|p| std::cmp::Reverse(p.rss));
             } else {
                 list.sort_by(|a, b| b.cpu.partial_cmp(&a.cpu).unwrap_or(std::cmp::Ordering::Equal));
             }
@@ -750,11 +752,13 @@ impl Sampler {
     pub fn sample(&mut self, collect_procs: bool, enable_gpu: bool, enable_disk_io: bool) -> Metrics {
         let started = Instant::now();
         let wall = unsafe { GetTickCount64() };
-        let mut m = Metrics::default();
-        m.cpu_name = self.cpu_name.clone();
-        m.cpu_mhz = self.cpu_mhz;
-        m.logical_cpus = self.ncpu;
-        m.uptime_s = wall / 1000;
+        let mut m = Metrics {
+            cpu_name: self.cpu_name.clone(),
+            cpu_mhz: self.cpu_mhz,
+            logical_cpus: self.ncpu,
+            uptime_s: wall / 1000,
+            ..Metrics::default()
+        };
 
         unsafe {
             let mut st: SYSTEMTIME = z();
@@ -920,7 +924,15 @@ impl Sampler {
         let h = &mut self.hist;
         push(&mut h.cpu, m.cpu_total);
         push(&mut h.mem, m.mem_load);
-        push(&mut h.gpu, m.gpu.as_ref().map(|g| g.util as f32).unwrap_or(0.0));
+        match &m.gpu {
+            Some(g) => push(&mut h.gpu, g.util as f32),
+            None => {
+                // GPU 不可用/关闭时不补 0；历史为空则跳过该帧，否则沿用上一帧值，避免曲线掉零断崖。
+                if let Some(&last) = h.gpu.last() {
+                    push(&mut h.gpu, last);
+                }
+            }
+        }
         push(&mut h.disk_r, m.disk_read_bps as f64);
         push(&mut h.disk_w, m.disk_write_bps as f64);
         push(&mut h.net_d, m.net_down_bps as f64);

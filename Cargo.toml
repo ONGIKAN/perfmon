@@ -1,6 +1,6 @@
 [package]
 name = "perfmon"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "Zero-dependency, low-overhead floating system performance monitor for Windows"
 
@@ -18,3 +18,9 @@ panic = "abort"
 strip = true
 overflow-checks = false
 debug = false
+
+[lints.clippy]
+# FFI 类型别名直接沿用 Win32 原名（HANDLE/BOOL/DWORD…），跨语言对齐需要，不做驼峰改写。
+upper_case_acronyms = "allow"
+# GDI 文本绘制辅助函数既有签名参数较多；本轮不做参数打包重构。
+too_many_arguments = "allow"
