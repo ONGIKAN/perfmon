@@ -15,7 +15,7 @@
   --accent-soft: rgba(63, 185, 204, 0.12);
   --on-accent: #10282d;
   --mono: 'JetBrains Mono', 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-  --sans: 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', ui-sans-serif, sans-serif;
+  --sans: "MiSans VF", "MiSans", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --max: 1180px;
 }
 
@@ -593,6 +593,12 @@ h3 {
 
 .foot-links a:hover {
   color: var(--accent);
+}
+
+.foot-license {
+  width: 100%;
+  color: var(--text-faint);
+  font-size: 12px;
 }
 
 .foot-note {
