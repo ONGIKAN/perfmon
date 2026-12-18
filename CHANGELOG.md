@@ -14,7 +14,7 @@
 - 受限目录 / 只读 `%APPDATA%` 下 tip 与菜单失败条目的实际呈现、`perfmon_panic.log` 留痕内容，未在 Windows 真机验证。
 - 注册表写入失败（如 Run 键权限只读）时勾选态回退行为，未在 Windows 真机验证。
 - 多于 8 块物理盘环境下的盘位覆盖与 I/O 统计，未在真机验证。
-- 本机交叉编译产物（`perfmon.exe`）：358912 字节，sha256 `c8e40509916c8878cd5e39fd2d96c6fbc0541466de131ed96c3a07ac1deefd0a`（x86_64-pc-windows-gnu，release；链接阶段有一条 mingw 噪声 `corrupt .drectve at end of def file`，可接受）。产物仅在本机交叉编译通过，未在 Windows 真机运行验证。
+- 本机交叉编译产物（`perfmon.exe`）：358,912 字节，sha256 `351472b117da2f2734cfdb668a9454345f9638360e105c13637523e0fcd0e1b7`（版本号改为 1.0.2 后重新构建的产物）（x86_64-pc-windows-gnu，release；链接阶段有一条 mingw 噪声 `corrupt .drectve at end of def file`，可接受）。产物仅在本机交叉编译通过，未在 Windows 真机运行验证。
 
 ### 未在本轮处理
 - P2-05 网络 32 位计数器回绕（待 `MIB_IF_ROW2` / `GetIfEntry2`）、P2-06 菜单双弹；P04 DPI lParam 校正、P10 QPC 计时、P11 注册表类型校验、P12 排序文案继续顺延。
