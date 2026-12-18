@@ -479,7 +479,15 @@ impl Render {
             (
                 "GPU",
                 match &m.gpu {
-                    Some(g) => format!("{}%   {}°C   {:.0} W", g.util, g.temp, g.power_w),
+                    Some(g) => {
+                        // 温度哨兵 -1 与完整模式同口径：取不到显示 n/a，不外露负值
+                        let temp = if g.temp < 0 {
+                            "n/a".to_string()
+                        } else {
+                            format!("{}°C", g.temp)
+                        };
+                        format!("{}%   {}   {:.0} W", g.util, temp, g.power_w)
+                    }
                     None => "未启用 / 不可用".to_string(),
                 },
                 C_GPU,
@@ -709,7 +717,12 @@ impl Render {
         let name_w = self.cw - self.px(190.0);
         for p in m.processes.iter().take(5) {
             let h = self.px(19.0);
-            let name = p.name.chars().take(18).collect::<String>();
+            // 进程名为空（受限 / 受保护进程等）时回退显示 PID，左列不留白
+            let name = if p.name.is_empty() {
+                format!("PID {}", p.pid)
+            } else {
+                p.name.chars().take(18).collect::<String>()
+            };
             self.text(self.pad, self.y, name_w, h, &name, F_SMALL, TEXT, false);
             self.text(
                 self.pad + name_w,

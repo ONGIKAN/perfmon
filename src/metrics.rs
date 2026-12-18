@@ -36,7 +36,6 @@ pub struct GpuInfo {
 
 #[derive(Clone, Default)]
 pub struct ProcInfo {
-    #[allow(dead_code)]
     pub pid: u32,
     pub name: String,
     pub cpu: f32,
@@ -706,7 +705,10 @@ impl Sampler {
             let cpu = match self.self_prev {
                 Some((pt, pw)) => {
                     let dt = wall.saturating_sub(pw).max(1) as f64;
-                    (ticks.saturating_sub(pt) as f64 / (dt * 10000.0) * 100.0) as f32
+                    // 分母乘 ncpu，与 TOP5 整机容量归一口径一致，避免多核高负载时被 100% 顶死
+                    (ticks.saturating_sub(pt) as f64
+                        / (dt * 10000.0 * self.ncpu.max(1) as f64)
+                        * 100.0) as f32
                 }
                 None => 0.0,
             };
