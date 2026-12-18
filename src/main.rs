@@ -164,6 +164,7 @@ impl App {
                 let want = !self.opts.autostart;
                 if set_autostart(want) {
                     self.opts.autostart = want;
+                    self.config_failed = false;
                 } else {
                     self.config_failed = true;
                 }

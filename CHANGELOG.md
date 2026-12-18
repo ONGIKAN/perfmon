@@ -4,7 +4,7 @@
 
 ### 修复 / 加固
 - **P2-01 配置 / 日志写盘失败可见化**：`App` 新增 `config_failed` 标志；`save_config` 改为返回 `bool`，四个调用点（菜单操作、左键抬起、双击、退出）按写盘结果置位 / 清除；托盘 tip 在失败时追加「（配置未保存）」；右键菜单在退出项前插入一条 `MF_GRAYED` 不可点条目，文案指向 `%TEMP%\perfmon_panic.log`；`log_config_failure` 不再用 `let _ =` 吞掉写日志错误；panic hook 由截断写改为追加写，避免覆盖此前配置失败留痕。（`src/main.rs`）
-- **P2-03 开机自启写入结果与菜单勾选态脱钩修复**：`set_autostart` 改为返回 `bool`，校验 `RegOpenKeyExW` / `RegSetValueExW` / `RegDeleteValueW` 返回值（`ERROR_SUCCESS` 为 0）；写入失败时菜单勾选态不翻转，并复用 P2-01 的失败提示通道。注册表键路径、键名与双引号格式一字未改。（`src/main.rs`）
+- **P2-03 开机自启写入结果与菜单勾选态脱钩修复**：`set_autostart` 改为返回 `bool`，校验 `RegOpenKeyExW` / `RegSetValueExW` / `RegDeleteValueW` 返回值（`ERROR_SUCCESS` 为 0）；写入失败时菜单勾选态不翻转，并复用 P2-01 的失败提示通道；自启写入成功后清除 `config_failed` 失败标志，避免历史失败提示残留。注册表键路径、键名与双引号格式一字未改。（`src/main.rs`）
 - **P2-04 物理盘枚举上限 0..8 → 0..16**：多于 8 块物理盘的工作站 / 存储扩展机不再漏采第 9 块及以后盘位；句柄仍由 `Sampler::drop` 统一遍历关闭。（`src/metrics.rs`）
 
 ### 文档 / 注释
@@ -14,7 +14,7 @@
 - 受限目录 / 只读 `%APPDATA%` 下 tip 与菜单失败条目的实际呈现、`perfmon_panic.log` 留痕内容，未在 Windows 真机验证。
 - 注册表写入失败（如 Run 键权限只读）时勾选态回退行为，未在 Windows 真机验证。
 - 多于 8 块物理盘环境下的盘位覆盖与 I/O 统计，未在真机验证。
-- 本机交叉编译产物（`perfmon.exe`）：358,912 字节，sha256 `351472b117da2f2734cfdb668a9454345f9638360e105c13637523e0fcd0e1b7`（版本号改为 1.0.2 后重新构建的产物）（x86_64-pc-windows-gnu，release；链接阶段有一条 mingw 噪声 `corrupt .drectve at end of def file`，可接受）。产物仅在本机交叉编译通过，未在 Windows 真机运行验证。
+- 本机交叉编译产物（`perfmon.exe`）：358,912 字节，sha256 `d2af3261d65667a64af0e41703e9d667589a3cc9e4ff780486ba2ce1645dca2b`（x86_64-pc-windows-gnu，release；链接阶段有一条 mingw 基线噪声 `corrupt .drectve at end of def file`，可接受，非告警修复）。产物仅在本机交叉编译通过，未在 Windows 真机运行验证。
 
 ### 未在本轮处理
 - P2-05 网络 32 位计数器回绕（待 `MIB_IF_ROW2` / `GetIfEntry2`）、P2-06 菜单双弹；P04 DPI lParam 校正、P10 QPC 计时、P11 注册表类型校验、P12 排序文案继续顺延。
