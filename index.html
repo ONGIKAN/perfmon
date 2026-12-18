@@ -32,7 +32,7 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.2</p>
+        <p class="version-badge">v1.0.3</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
           单个约 <span class="num">351 KiB</span>（Release 实测 350.5 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
@@ -202,6 +202,17 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.3</span>
+            <span class="release-date">2026-12-18</span>
+          </div>
+          <ul>
+            <li>精简模式下取不到 GPU 温度时不再显示 <span class="mono">-1°C</span>，与完整模式同口径显示不可用。</li>
+            <li>自身 CPU 占用改为按逻辑核数归一，与 TOP5 的整机口径一致，多核满载时不再被顶死在 100%。</li>
+            <li>进程名为空（受限 / 受保护进程）时 TOP5 左列回退显示 <span class="mono">PID &lt;pid&gt;</span>，不再留白。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.2</span>
