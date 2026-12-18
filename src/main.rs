@@ -30,6 +30,7 @@ const ID_AUTOSTART: u32 = 114;
 const ID_RESET: u32 = 115;
 const ID_ABOUT: u32 = 116;
 const ID_EXIT: u32 = 117;
+const ID_CONFIG_FAIL: u32 = 118;
 
 static mut APP_PTR: *mut App = std::ptr::null_mut();
 
@@ -54,6 +55,7 @@ struct App {
     y: i32,
     tick: u32,
     visible: bool,
+    config_failed: bool,
 }
 
 impl App {
@@ -159,8 +161,12 @@ impl App {
                 }
             }
             ID_AUTOSTART => {
-                self.opts.autostart = !self.opts.autostart;
-                set_autostart(self.opts.autostart);
+                let want = !self.opts.autostart;
+                if set_autostart(want) {
+                    self.opts.autostart = want;
+                } else {
+                    self.config_failed = true;
+                }
             }
             ID_RESET => {
                 let (x, y) = default_position(self.render.w);
@@ -184,10 +190,10 @@ impl App {
             },
             _ => {}
         }
-        save_config(&self.opts, self.x, self.y);
+        self.config_failed = save_config(&self.opts, self.x, self.y);
     }
 
-    // 保留基线取模写法（is_multiple_of 稳定于 1.87，高于 1.70 基线门槛）。
+    // 保留基线取模写法（is_multiple_of 自 Rust 1.87.0 起稳定，高于 1.70 基线门槛，故不用）。
     #[allow(clippy::manual_is_multiple_of)]
     fn on_timer(&mut self) {
         self.tick = self.tick.wrapping_add(1);
@@ -196,10 +202,13 @@ impl App {
         self.metrics = self.sampler.sample(collect, self.opts.gpu, self.opts.disk_io);
         self.redraw();
         if self.tick % 10 == 0 {
-            let tip = format!(
+            let mut tip = format!(
                 "PerfMon  CPU {:.0}%  内存 {:.0}%",
                 self.metrics.cpu_total, self.metrics.mem_load
             );
+            if self.config_failed {
+                tip.push_str("（配置未保存）");
+            }
             self.tray(NIM_MODIFY, &tip);
         }
     }
@@ -243,7 +252,7 @@ fn load_config() -> (i32, i32, ViewOptions) {
     (x, y, o)
 }
 
-fn save_config(o: &ViewOptions, x: i32, y: i32) {
+fn save_config(o: &ViewOptions, x: i32, y: i32) -> bool {
     let text = format!(
         "x={}\ny={}\ninterval={}\ncompact={}\ngpu={}\ndiskio={}\ntopmost={}\n",
         x,
@@ -255,14 +264,18 @@ fn save_config(o: &ViewOptions, x: i32, y: i32) {
         o.topmost as u8,
     );
     let p = config_path();
+    let mut ok = true;
     if let Some(dir) = p.parent() {
         if let Err(e) = fs::create_dir_all(dir) {
             log_config_failure(&format!("create_dir_all 失败: {e}"));
+            ok = false;
         }
     }
     if let Err(e) = fs::write(p, text) {
         log_config_failure(&format!("写入 config.ini 失败: {e}"));
+        ok = false;
     }
+    ok
 }
 
 // 配置写盘失败时追加到 panic 日志，与 main() 中注册的钩子同文件留痕，不静默丢弃。
@@ -271,9 +284,14 @@ fn log_config_failure(msg: &str) {
     let text = format!("PerfMon config: {msg}\n");
     let mut f = match fs::OpenOptions::new().create(true).append(true).open(path) {
         Ok(f) => f,
-        Err(_) => return,
+        Err(e) => {
+            eprintln!("PerfMon config: 打开日志失败: {e}");
+            return;
+        }
     };
-    let _ = std::io::Write::write_all(&mut f, text.as_bytes());
+    if let Err(e) = std::io::Write::write_all(&mut f, text.as_bytes()) {
+        eprintln!("PerfMon config: 写入日志失败: {e}");
+    }
 }
 
 fn is_autostart() -> bool {
@@ -298,14 +316,15 @@ fn is_autostart() -> bool {
     }
 }
 
-fn set_autostart(on: bool) {
+fn set_autostart(on: bool) -> bool {
     unsafe {
         let path = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
         let name = wide("RustPerfMonitor");
         let mut key: HKEY = NULL;
         if RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_SET_VALUE | KEY_WRITE, &mut key) != 0 {
-            return;
+            return false;
         }
+        let ok: bool;
         if on {
             if let Ok(exe) = std::env::current_exe() {
                 // Run 键约定：含空格/括号的路径必须首尾包双引号，否则系统按空格截断解析。
@@ -314,24 +333,27 @@ fn set_autostart(on: bool) {
                 if v.last() != Some(&0) {
                     v.push(0);
                 }
-                RegSetValueExW(
+                ok = RegSetValueExW(
                     key,
                     name.as_ptr(),
                     0,
                     REG_SZ,
                     v.as_ptr() as *const BYTE,
                     (v.len() * 2) as DWORD,
-                );
+                ) == 0;
+            } else {
+                ok = false;
             }
         } else {
-            RegDeleteValueW(key, name.as_ptr());
+            ok = RegDeleteValueW(key, name.as_ptr()) == 0;
         }
         RegCloseKey(key);
+        ok
     }
 }
 
 // -------------------------------------------------------------------- menu -------
-unsafe fn show_menu(hwnd: HWND, o: &ViewOptions) -> Option<u32> {
+unsafe fn show_menu(hwnd: HWND, o: &ViewOptions, config_failed: bool) -> Option<u32> {
     let menu = CreatePopupMenu();
     if menu.is_null() {
         return None;
@@ -361,6 +383,10 @@ unsafe fn show_menu(hwnd: HWND, o: &ViewOptions) -> Option<u32> {
     item!(menu, ID_RESET, "重置位置", false);
     item!(menu, ID_ABOUT, "关于 / 操作说明", false);
     AppendMenuW(menu, MF_SEPARATOR, 0, t.as_ptr());
+    if config_failed {
+        let ft = wide("配置写入失败，详见 %TEMP%\\perfmon_panic.log");
+        AppendMenuW(menu, MF_GRAYED, ID_CONFIG_FAIL as usize, ft.as_ptr());
+    }
     item!(menu, ID_EXIT, "退出", false);
 
     let mut p: POINT = z();
@@ -424,7 +450,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) 
                 a.dragging = false;
                 (a.x, a.y, a.opts.clone())
             };
-            save_config(&o, x, y);
+            app().config_failed = save_config(&o, x, y);
             0
         }
         WM_LBUTTONDBLCLK => {
@@ -432,15 +458,15 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) 
             a.opts.compact = !a.opts.compact;
             a.redraw();
             let (x, y, o) = (a.x, a.y, a.opts.clone());
-            save_config(&o, x, y);
+            a.config_failed = save_config(&o, x, y);
             0
         }
         WM_RBUTTONUP | WM_CONTEXTMENU => {
-            let (h, o) = {
+            let (h, o, failed) = {
                 let a = app();
-                (a.hwnd, a.opts.clone())
+                (a.hwnd, a.opts.clone(), a.config_failed)
             };
-            if let Some(id) = show_menu(h, &o) {
+            if let Some(id) = show_menu(h, &o, failed) {
                 app().apply_menu(id);
             }
             0
@@ -451,11 +477,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) 
                 let visible = app().visible;
                 app().set_visible(!visible);
             } else if low == WM_RBUTTONUP || low == WM_CONTEXTMENU {
-                let (h, o) = {
+                let (h, o, failed) = {
                     let a = app();
-                    (a.hwnd, a.opts.clone())
+                    (a.hwnd, a.opts.clone(), a.config_failed)
                 };
-                if let Some(id) = show_menu(h, &o) {
+                if let Some(id) = show_menu(h, &o, failed) {
                     app().apply_menu(id);
                 }
             }
@@ -530,7 +556,10 @@ fn enable_dpi_awareness() {
 fn main() {
     std::panic::set_hook(Box::new(|info| {
         let text = format!("PerfMon panic: {}\n", info);
-        let _ = fs::write(std::env::temp_dir().join("perfmon_panic.log"), text);
+        let path = std::env::temp_dir().join("perfmon_panic.log");
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = std::io::Write::write_all(&mut f, text.as_bytes());
+        }
     }));
 
     unsafe {
@@ -631,6 +660,7 @@ fn main() {
             y,
             tick: 0,
             visible: true,
+            config_failed: false,
         });
         APP_PTR = Box::into_raw(app_box);
 
@@ -653,7 +683,7 @@ fn main() {
         let a = app();
         a.tray(NIM_DELETE, "");
         let (cx, cy, co) = (a.x, a.y, a.opts.clone());
-        save_config(&co, cx, cy);
+        a.config_failed = save_config(&co, cx, cy);
         let p = app_ptr();
         APP_PTR = std::ptr::null_mut();
         drop(Box::from_raw(p));

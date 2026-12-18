@@ -567,7 +567,7 @@ impl Sampler {
         }
         self.disk_tried = true;
         unsafe {
-            for i in 0..8 {
+            for i in 0..16 {
                 let path = wide(&format!(r"\\.\PhysicalDrive{}", i));
                 let h = CreateFileW(
                     path.as_ptr(),
