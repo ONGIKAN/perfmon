@@ -69,6 +69,13 @@ fn push<T: Copy>(v: &mut Vec<T>, x: T) {
     v.push(x);
 }
 
+/// 关闭/不可用时不补 0：历史为空则跳过该帧，否则沿用上一帧值，避免曲线掉零断崖。
+fn push_or_repeat<T: Copy>(v: &mut Vec<T>) {
+    if let Some(&last) = v.last() {
+        push(v, last);
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Metrics {
     pub cpu_total: f32,
@@ -939,8 +946,14 @@ impl Sampler {
                 }
             }
         }
-        push(&mut h.disk_r, m.disk_read_bps as f64);
-        push(&mut h.disk_w, m.disk_write_bps as f64);
+        if enable_disk_io {
+            push(&mut h.disk_r, m.disk_read_bps as f64);
+            push(&mut h.disk_w, m.disk_write_bps as f64);
+        } else {
+            // 磁盘 I/O 关闭时不补 0；历史为空则跳过该帧，否则沿用上一帧值，避免重开后零值断崖。
+            push_or_repeat(&mut h.disk_r);
+            push_or_repeat(&mut h.disk_w);
+        }
         push(&mut h.net_d, m.net_down_bps as f64);
         push(&mut h.net_u, m.net_up_bps as f64);
         m.hist = h.clone();
@@ -990,5 +1003,26 @@ pub fn fmt_uptime(secs: u64) -> String {
         format!("{}天 {:02}:{:02}:{:02}", d, h, mi, s)
     } else {
         format!("{:02}:{:02}:{:02}", h, mi, s)
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    #[test]
+    fn push_or_repeat_skips_empty_history() {
+        let mut v: Vec<f64> = Vec::new();
+        push_or_repeat(&mut v);
+        assert!(v.is_empty(), "空历史不应补零");
+    }
+
+    #[test]
+    fn push_or_repeat_repeats_last_value() {
+        let mut v: Vec<f64> = vec![10.0, 20.0];
+        push_or_repeat(&mut v);
+        assert_eq!(v, vec![10.0, 20.0, 20.0]);
+        push_or_repeat(&mut v);
+        assert_eq!(v, vec![10.0, 20.0, 20.0, 20.0]);
     }
 }

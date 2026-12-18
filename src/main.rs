@@ -56,6 +56,8 @@ struct App {
     tick: u32,
     visible: bool,
     config_failed: bool,
+    /// 上次 tip 文案采用的失败态，用于检测配置失败标志翻转后即时刷新。
+    tip_failed: bool,
 }
 
 impl App {
@@ -202,7 +204,8 @@ impl App {
         let collect = self.tick % every == 0 || self.tick == 1;
         self.metrics = self.sampler.sample(collect, self.opts.gpu, self.opts.disk_io);
         self.redraw();
-        if self.tick % 10 == 0 {
+        // 失败态翻转当帧即刷新 tip；其余帧仍按 10 tick 批量更新。
+        if should_refresh_tip(self.config_failed, self.tip_failed, self.tick) {
             let mut tip = format!(
                 "PerfMon  CPU {:.0}%  内存 {:.0}%",
                 self.metrics.cpu_total, self.metrics.mem_load
@@ -210,9 +213,15 @@ impl App {
             if self.config_failed {
                 tip.push_str("（配置未保存）");
             }
+            self.tip_failed = self.config_failed;
             self.tray(NIM_MODIFY, &tip);
         }
     }
+}
+
+/// 纯判断：tip 是否需要本轮重建。失败态翻转当帧即刷新；其余帧按 10 tick 批量刷新。
+fn should_refresh_tip(config_failed: bool, tip_failed: bool, tick: u32) -> bool {
+    config_failed != tip_failed || tick % 10 == 0
 }
 
 // ------------------------------------------------------------------ config -------
@@ -662,6 +671,7 @@ fn main() {
             tick: 0,
             visible: true,
             config_failed: false,
+            tip_failed: false,
         });
         APP_PTR = Box::into_raw(app_box);
 
@@ -688,5 +698,33 @@ fn main() {
         let p = app_ptr();
         APP_PTR = std::ptr::null_mut();
         drop(Box::from_raw(p));
+    }
+}
+
+#[cfg(test)]
+mod tip_tests {
+    use super::should_refresh_tip;
+
+    #[test]
+    fn no_flip_non_decimal_is_false() {
+        // ① 未翻转且非整十 → false
+        assert!(!should_refresh_tip(false, false, 1));
+        assert!(!should_refresh_tip(true, true, 11));
+    }
+
+    #[test]
+    fn no_flip_decimal_is_true() {
+        // ② 未翻转但整十 → true
+        assert!(should_refresh_tip(false, false, 10));
+        assert!(should_refresh_tip(true, true, 20));
+    }
+
+    #[test]
+    fn flip_either_direction_is_true() {
+        // ③④ 翻转两个方向（false→true、true→false），无论整十与否都 true
+        assert!(should_refresh_tip(false, true, 1));
+        assert!(should_refresh_tip(false, true, 13));
+        assert!(should_refresh_tip(true, false, 3));
+        assert!(should_refresh_tip(true, false, 20));
     }
 }

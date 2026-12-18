@@ -103,6 +103,40 @@ fn heat(v: f32) -> COLORREF {
     }
 }
 
+/// 磁盘占用百分比，钳制在 0..=100（used>total 的配额 / 卷影副本等边缘情况）。
+fn disk_pct(used: u64, total: u64) -> f32 {
+    if total > 0 {
+        (used as f32 / total as f32 * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    }
+}
+
+/// 按字符截断到 n 个字符，且不切断末尾字形的重音：
+/// 长度 ≤ n 时原样返回；截断后若被切掉的首字符是组合附加符号（U+0300–U+036F），
+/// 说明末尾字形被切半，先剥尾部附加符号再剥所属基字，避免「有基字没重音」或「孤立重音」。
+/// emoji / ZWJ 复杂序列不在本轮处理。
+fn truncate_chars(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(n).collect();
+    if let Some(next) = s.chars().nth(n) {
+        if (0x0300..=0x036F).contains(&(next as u32)) {
+            // 末尾字形被切半：先剥尾部组合附加符号，再剥所属基字。
+            while let Some(ch) = out.chars().next_back() {
+                if (0x0300..=0x036F).contains(&(ch as u32)) {
+                    out.pop();
+                } else {
+                    break;
+                }
+            }
+            out.pop();
+        }
+    }
+    out
+}
+
 pub struct Render {
     pub w: i32,
     pub h_max: i32,
@@ -544,7 +578,7 @@ impl Render {
             self.y,
             self.cw,
             self.px(15.0),
-            &m.cpu_name.chars().take(46).collect::<String>(),
+            &truncate_chars(&m.cpu_name, 46),
             F_TINY,
             DIM,
             false,
@@ -573,7 +607,7 @@ impl Render {
         // ---- GPU ----
         if o.gpu {
             let head = match &m.gpu {
-                Some(g) => g.name.chars().take(26).collect(),
+                Some(g) => truncate_chars(&g.name, 26),
                 None => "未检测到 NVIDIA GPU".to_string(),
             };
             self.section("GPU  ·  显卡", &head);
@@ -632,7 +666,7 @@ impl Render {
             self.y += self.px(18.0);
         }
         for d in &m.disks {
-            let pct = if d.total > 0 { d.used as f32 / d.total as f32 * 100.0 } else { 0.0 };
+            let pct = disk_pct(d.used, d.total);
             let h = self.px(19.0);
             self.text(self.pad, self.y, self.px(30.0), h, &format!("{}:", d.letter), F_SMALL, TEXT, false);
             self.text(
@@ -721,7 +755,7 @@ impl Render {
             let name = if p.name.is_empty() {
                 format!("PID {}", p.pid)
             } else {
-                p.name.chars().take(18).collect::<String>()
+                truncate_chars(&p.name, 18)
             };
             self.text(self.pad, self.y, name_w, h, &name, F_SMALL, TEXT, false);
             self.text(
@@ -898,5 +932,61 @@ impl Drop for Render {
             DeleteDC(self.mem_dc);
             ReleaseDC(NULL as HWND, self.screen_dc);
         }
+    }
+}
+
+#[cfg(test)]
+mod truncate_tests {
+    use super::{disk_pct, truncate_chars};
+
+    #[test]
+    fn within_limit_returns_decomposed_unchanged() {
+        // ① 长度 ≤ n：分解形尾字重音不许被剥，原样返回。
+        let decomposed = "e\u{0301}";
+        assert_eq!(truncate_chars(decomposed, 2), decomposed);
+        assert_eq!(truncate_chars(decomposed, 5), decomposed);
+        let run = "a\u{0300}\u{0301}";
+        assert_eq!(truncate_chars(run, 3), run);
+        assert_eq!(truncate_chars("abc", 46), "abc");
+        assert_eq!(truncate_chars("", 18), "");
+    }
+
+    #[test]
+    fn cuts_between_base_and_mark_drops_half_grapheme() {
+        // ② 截断点落在基字与附加符号之间：尾部既不留孤立附加符号，也不留半截字形。
+        // "ab" + U+0301 + "c"，n=2 切在 b 与符号之间 → 剥掉 b 这个被切半的基字，剩 "a"。
+        let s = "ab\u{0301}c";
+        assert_eq!(truncate_chars(s, 2), "a");
+        // "e" + U+0301 + "x"，n=1 切在 e 与符号之间 → 整个末字形被剥掉，结果为空。
+        let t = "e\u{0301}x";
+        assert_eq!(truncate_chars(t, 1), "");
+        // 切进附加符号串："a" + U+0300 + U+0301 + "b"，n=2 → 剥符号 U+0300 再剥基字 a。
+        let u = "a\u{0300}\u{0301}b";
+        assert_eq!(truncate_chars(u, 2), "");
+    }
+
+    #[test]
+    fn ascii_truncation_matches_old_take() {
+        // ③ 纯 ASCII 截断行为与旧 chars().take(n) 完全一致；被切首字符非组合符号直接返回前 n 个。
+        assert_eq!(truncate_chars("abcdef", 3), "abc");
+        assert_eq!(truncate_chars("abcdef", 6), "abcdef");
+        assert_eq!(truncate_chars("xyz", 18), "xyz");
+    }
+
+    #[test]
+    fn edge_cases_do_not_panic() {
+        // 空串 / n=0：直接为空。
+        assert_eq!(truncate_chars("", 0), "");
+        assert_eq!(truncate_chars("abc", 0), "");
+        // 只有组合符号、没有基字（两个 U+0301），n=1：剥掉残留符号后无基字可 pop，结果为空，不 panic。
+        assert_eq!(truncate_chars("\u{0301}\u{0301}", 1), "");
+    }
+
+    #[test]
+    fn disk_pct_clamps_overfull() {
+        assert_eq!(disk_pct(120, 100), 100.0);
+        assert_eq!(disk_pct(100, 0), 0.0);
+        assert_eq!(disk_pct(0, 100), 0.0);
+        assert!((disk_pct(50, 100) - 50.0).abs() < f32::EPSILON);
     }
 }
