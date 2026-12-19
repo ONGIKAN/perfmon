@@ -32,7 +32,7 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.4</p>
+        <p class="version-badge">v1.0.5</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
           单个约 <span class="num">352 KiB</span>（Release 实测 351.5 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
@@ -202,6 +202,18 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.5</span>
+            <span class="release-date">2026-12-20</span>
+          </div>
+          <ul>
+            <li>磁盘「已用」容量改为饱和减法：<span class="mono">free &gt; total</span> 的异常盘位不再下溢成天文数字，已用与百分比条口径一致。</li>
+            <li>显存与功耗取不到时显示 <span class="mono">n/a</span>，不再和「显卡真空闲的 0」混为一谈；真实为 0 照常显示 <span class="mono">0 B</span> / <span class="mono">0 W</span>。</li>
+            <li>托盘图标加载失败不再闷头把空句柄交给系统，改为写一条日志留痕，托盘退化为无图标。</li>
+            <li>定时器创建失败（<span class="mono">SetTimer</span> 返回 0、采样会静默停摆）同样记日志留痕，采样间隔口径未动。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.4</span>
