@@ -137,6 +137,15 @@ fn truncate_chars(s: &str, n: usize) -> String {
     out
 }
 
+/// 显存 / 功耗失败哨兵映射：调用未成功时展示 n/a，不用零值顶替，沿用温度等 extra() 同款口径。
+fn mem_bytes(ok: bool, v: u64) -> String {
+    if ok { fmt_bytes(v) } else { "n/a".to_string() }
+}
+
+fn power_str(ok: bool, v: f32) -> String {
+    if ok { format!("{:.0} W", v) } else { "n/a".to_string() }
+}
+
 pub struct Render {
     pub w: i32,
     pub h_max: i32,
@@ -520,7 +529,7 @@ impl Render {
                         } else {
                             format!("{}°C", g.temp)
                         };
-                        format!("{}%   {}   {:.0} W", g.util, temp, g.power_w)
+                        format!("{}%   {}   {}", g.util, temp, power_str(g.power_ok, g.power_w))
                     }
                     None => "未启用 / 不可用".to_string(),
                 },
@@ -615,7 +624,7 @@ impl Render {
                 Some(g) => {
                     self.big_value(
                         &format!("{}%", g.util),
-                        &format!("显存 {}%  ·  {}", g.mem_util, fmt_bytes(g.mem_used)),
+                        &format!("显存 {}%  ·  {}", g.mem_util, mem_bytes(g.mem_ok, g.mem_used)),
                         C_GPU,
                     );
                     self.bar(g.util as f32, C_GPU);
@@ -624,11 +633,11 @@ impl Render {
                     };
                     self.kv(
                         &format!(
-                            "{} / {}  ·  {}  ·  {:.0} W",
-                            fmt_bytes(g.mem_used),
-                            fmt_bytes(g.mem_total),
+                            "{} / {}  ·  {}  ·  {}",
+                            mem_bytes(g.mem_ok, g.mem_used),
+                            mem_bytes(g.mem_ok, g.mem_total),
                             extra(g.temp, "°C"),
-                            g.power_w
+                            power_str(g.power_ok, g.power_w)
                         ),
                         "",
                     );
@@ -937,7 +946,7 @@ impl Drop for Render {
 
 #[cfg(test)]
 mod truncate_tests {
-    use super::{disk_pct, truncate_chars};
+    use super::{disk_pct, fmt_bytes, mem_bytes, power_str, truncate_chars};
 
     #[test]
     fn within_limit_returns_decomposed_unchanged() {
@@ -988,5 +997,17 @@ mod truncate_tests {
         assert_eq!(disk_pct(100, 0), 0.0);
         assert_eq!(disk_pct(0, 100), 0.0);
         assert!((disk_pct(50, 100) - 50.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn gpu_failed_fields_map_to_n_a() {
+        // 调用失败 → n/a，不用零值顶替。
+        assert_eq!(mem_bytes(false, 0), "n/a");
+        assert_eq!(power_str(false, 0.0), "n/a");
+        // 调用成功且真实值为 0（显卡真空闲）→ 照常显示 0，不一概 n/a。
+        assert_eq!(mem_bytes(true, 0), fmt_bytes(0));
+        assert_eq!(power_str(true, 0.0), "0 W");
+        assert_eq!(mem_bytes(true, 1024), fmt_bytes(1024));
+        assert_eq!(power_str(true, 12.3), "12 W");
     }
 }

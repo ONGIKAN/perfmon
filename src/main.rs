@@ -69,7 +69,9 @@ impl App {
     fn refresh_timer(&self) {
         unsafe {
             KillTimer(self.hwnd, TIMER_ID);
-            SetTimer(self.hwnd, TIMER_ID, self.opts.interval_ms, NULL);
+            if SetTimer(self.hwnd, TIMER_ID, self.opts.interval_ms, NULL) == 0 {
+                log_config_failure("定时器创建失败（SetTimer 返回 0），采样停止");
+            }
         }
     }
 
@@ -656,6 +658,9 @@ fn main() {
         }
 
         let icon = LoadIconW(NULL as HINSTANCE, IDI_APPLICATION as *const WCHAR);
+        if icon.is_null() {
+            log_config_failure("托盘图标加载失败（LoadIconW 返回 NULL），托盘退化为无图标");
+        }
         let app_box = Box::new(App {
             hwnd,
             render,

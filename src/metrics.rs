@@ -32,6 +32,9 @@ pub struct GpuInfo {
     pub mem_clock: i32,
     pub enc: i32,
     pub dec: i32,
+    /// 显存 / 功耗 NVML 调用是否成功；失败对应字段在 UI 走 n/a，不用零值顶替。
+    pub mem_ok: bool,
+    pub power_ok: bool,
 }
 
 #[derive(Clone, Default)]
@@ -74,6 +77,11 @@ fn push_or_repeat<T: Copy>(v: &mut Vec<T>) {
     if let Some(&last) = v.last() {
         push(v, last);
     }
+}
+
+/// 磁盘已用容量：饱和减法，free > total 的异常上报不下溢绕回成超大值。
+fn disk_used(total: u64, free: u64) -> u64 {
+    total.saturating_sub(free)
 }
 
 #[derive(Clone, Default)]
@@ -300,6 +308,7 @@ mod nvml {
                     if f(self.dev, &mut m) == 0 && m.total > 0 {
                         g.mem_total = m.total;
                         g.mem_used = m.used;
+                        g.mem_ok = true;
                         got_mem = true;
                     }
                 }
@@ -312,6 +321,7 @@ mod nvml {
                         if f(self.dev, &mut m) == 0 {
                             g.mem_total = m.total;
                             g.mem_used = m.used;
+                            g.mem_ok = true;
                         }
                     }
                 }
@@ -325,6 +335,7 @@ mod nvml {
                     let mut p: u32 = 0;
                     if f(self.dev, &mut p) == 0 {
                         g.power_w = p as f32 / 1000.0;
+                        g.power_ok = true;
                     }
                 }
                 if let Some(f) = self.fan {
@@ -749,7 +760,7 @@ impl Sampler {
                         {
                             out.push(DiskInfo {
                                 letter: root.first().copied().unwrap_or(b'C' as u16) as u8 as char,
-                                used: total - free,
+                                used: disk_used(total, free),
                                 total,
                                 free,
                             });
@@ -1024,5 +1035,16 @@ mod history_tests {
         assert_eq!(v, vec![10.0, 20.0, 20.0]);
         push_or_repeat(&mut v);
         assert_eq!(v, vec![10.0, 20.0, 20.0, 20.0]);
+    }
+
+    #[test]
+    fn disk_used_saturates_no_wrap() {
+        // 正常口径：used <= total
+        assert_eq!(disk_used(100, 30), 70);
+        // free == total → 0
+        assert_eq!(disk_used(100, 100), 0);
+        // free > total → 0，不绕回成超大值
+        assert_eq!(disk_used(100, 120), 0);
+        assert_eq!(disk_used(0, 100), 0);
     }
 }
