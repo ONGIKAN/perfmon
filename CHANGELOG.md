@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.0.5 — 2026-12-20
+
+### 修复 / 加固
+- **P5-01 磁盘已用容量饱和减法**：`used` 由裸 `total - free` 改为 `saturating_sub`，与同模块内存已用口径一致；`free > total` 的异常上报不再下溢绕回成超大值，磁盘行「已用 / 总量」与百分比条口径不再脱节。（`src/metrics.rs`）
+- **P5-02 GPU 显存 / 功耗失败哨兵**：`GpuInfo` 新增 `mem_ok` / `power_ok`，仅在该路 NVML 调用失败时置 false，界面走 `n/a`；调用成功且真实值为 0 时仍照常显示 `0 B` / `0 W`。显存占用百分比（`mem_util`）来自另一路调用，本轮未加哨兵，失败仍显示 `0%`。（`src/metrics.rs`、`src/ui.rs`）
+- **P5-03 托盘图标加载失败留痕**：`LoadIconW` 返回 NULL 时走既有 `log_config_failure` 通道记一条，托盘退化为无图标；不弹窗、不退出。（`src/main.rs`）
+- **P5-04 定时器创建失败留痕**：`SetTimer` 返回 0 时同样记日志；采样间隔与 `KillTimer` 口径未动。（`src/main.rs`）
+
+### 构建产物
+- 交叉编译产物（`perfmon.exe`）：359,936 字节，sha256 `7d67105a4ac88e45c3741188cf7106744f8c42f2ee90c2f4f5fcd1fe6fe5adfd`（x86_64-pc-windows-gnu，release）。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。产物仅在本机交叉编译通过，未在 Windows 真机运行验证。
+
+### 测试
+- 新增 2 个纯逻辑单测（`disk_used` 饱和减四边界、显存/功耗 n/a 映射两侧）。本机 `cargo test` 测试二进制因缺 Windows 导入库链接失败（基线同现），单测只经 `clippy --all-targets` 类型检查，断言另以纯逻辑 harness 在 Linux 真实跑通。
+
+## v1.0.4 — 2026-12-19
+
+### 修复 / 加固
+- **P4-01 磁盘占用百分比钳制**：`disk_pct()` 在计算处钳到 0–100%，文本与条带共用同一值；`used > total` 时不再显示超过 100% 或把条带顶出面板。（`src/ui.rs`）
+- **P4-02 磁盘 I/O 关闭期间不补零**：新增 `push_or_repeat()`，历史为空跳过该帧、非空沿用上一帧值，消除重开后的零值断崖；网络分支未动。（`src/metrics.rs`）
+- **P4-03 名称截断不切断字形重音**：新增 `truncate_chars()`，截断点落在基字与组合附加符号之间时去掉被切半的字形；长度未超上限的名称原样返回。（`src/ui.rs`）
+- **P4-04 托盘提示翻转即时刷新**：新增 `should_refresh_tip()`，失败态翻转当帧重建 tip，其余帧仍按 10 tick 批量刷新。（`src/main.rs`）
+
+### 构建产物
+- 交叉编译产物（`perfmon.exe`）：359,936 字节，sha256 `d6bcad51415b3a3aa402e3d08e11c0be1a08a5ffc1bdbab8116f21d20aef81f6`。未在 Windows 真机运行验证。
+
 ## v1.0.3 — 2026-12-18
 
 ### 修复 / 加固
