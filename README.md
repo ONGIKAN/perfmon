@@ -69,4 +69,4 @@ cargo build --release
 
 ## 许可
 
-MIT
+MIT + NO CLAUDE License (MITNC-1.0)，见 [LICENSE](LICENSE)。
