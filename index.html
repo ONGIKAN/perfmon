@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PerfMon — 零依赖的 Windows 悬浮系统性能监控器</title>
-  <meta name="description" content="PerfMon 是单个约 352 KiB（Release 实测 351.5 KiB）的 Windows 悬浮性能监控器：零依赖、无后台线程、无渲染循环、无需安装。监控 CPU、内存、GPU、磁盘、网络与进程。" />
+  <meta name="description" content="PerfMon 是单个约 352 KiB（Release 实测 352.0 KiB）的 Windows 悬浮性能监控器：零依赖、无后台线程、无渲染循环、无需安装。监控 CPU、内存、GPU、磁盘、网络与进程。" />
   <link rel="icon" href="data:," />
   <link rel="preconnect" href="https://cdn-font.hyperos.mi.com" crossorigin />
   <link rel="preconnect" href="https://cdn-file.hyperos.mi.com" crossorigin />
@@ -32,15 +32,15 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.5</p>
+        <p class="version-badge">v1.0.6</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
-          单个约 <span class="num">352 KiB</span>（Release 实测 351.5 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
+          单个约 <span class="num">352 KiB</span>（Release 实测 352.0 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
           双击运行，无需安装。
         </p>
         <ul class="hero-meta" aria-label="核心特性">
           <li>零依赖</li>
-          <li>~352 KiB（351.5 KiB）</li>
+          <li>~352 KiB（360,448 字节）</li>
           <li>无后台线程</li>
           <li>无渲染循环</li>
           <li>无需安装</li>
@@ -187,7 +187,7 @@
         <aside class="download-card">
           <p class="download-os">Windows</p>
           <h3>PerfMon.exe</h3>
-          <p class="download-meta">x64 · 约 352 KiB（Release 实测 351.5 KiB）· 免安装</p>
+          <p class="download-meta">x64 · 约 352 KiB（Release 实测 352.0 KiB）· 免安装</p>
           <p class="download-desc">纯 Win32 + GDI，手写 FFI 绑定，无任何外部 crate。</p>
           <a class="btn btn-primary" href="https://github.com/ONGIKAN/perfmon/releases/latest">下载最新版本</a>
           <p class="download-note">全部版本历史见 <a href="https://github.com/ONGIKAN/perfmon/releases" target="_blank" rel="noreferrer">GitHub Releases</a>。</p>
@@ -202,6 +202,17 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.6</span>
+            <span class="release-date">2026-12-20</span>
+          </div>
+          <ul>
+            <li>GPU 核心占用率与显存占用率补哨兵：NVML 取数失败显示 <span class="mono">n/a</span>，真实空载 <span class="mono">0%</span> 照常显示，两者不再混同。</li>
+            <li>开机自启写注册表失败时写一条日志留痕，勾选状态与注册表键名未动。</li>
+            <li>单文件体积 360,448 字节（352.0 KiB），条形与历史曲线口径未变。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.5</span>
