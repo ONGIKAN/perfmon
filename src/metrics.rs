@@ -32,6 +32,8 @@ pub struct GpuInfo {
     pub mem_clock: i32,
     pub enc: i32,
     pub dec: i32,
+    /// 占用率（核心 / 显存百分比）NVML 调用是否成功；失败对应字段在 UI 走 n/a，不用零值顶替。
+    pub util_ok: bool,
     /// 显存 / 功耗 NVML 调用是否成功；失败对应字段在 UI 走 n/a，不用零值顶替。
     pub mem_ok: bool,
     pub power_ok: bool,
@@ -298,6 +300,7 @@ mod nvml {
                     if f(self.dev, &mut u) == 0 {
                         g.util = u.gpu as i32;
                         g.mem_util = u.memory as i32;
+                        g.util_ok = true;
                     }
                 }
                 // The v1 function is universally available; v2 needs a versioned

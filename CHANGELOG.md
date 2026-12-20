@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.6 — 2026-12-20
+
+### 修复 / 加固
+- **P6-01 GPU 占用率百分比失败哨兵**：`GpuInfo` 新增 `util_ok`（与 `mem_ok` / `power_ok` 同排同口径），仅当 `nvmlDeviceGetUtilizationRates` 返回 0 时置 true；核心占用率与显存占用率两个百分比改走新增的 `util_pct()` 映射，调用失败显示 `n/a`，真实空载 0% 仍显示 `0%`，不再把「取不到」混同「显卡真空闲」。条形与历史曲线的数值口径未动。（`src/metrics.rs`、`src/ui.rs`）
+- **P6-02 开机自启写入失败留痕**：`ID_AUTOSTART` 切换失败原先把标志位置上就算完，日志里什么都没有；现在失败分支追加一条 `log_config_failure("开机自启写入失败（注册表权限受限），勾选未变更")`，写进 `perfmon_panic.log`，勾选状态与注册表键名 `RustPerfMonitor` 未变。（`src/main.rs`）
+
+### 构建产物
+- 交叉编译产物（`perfmon.exe`）：360,448 字节，sha256 `65842c6eb033287c2b9dfb16d384cbe028926b6a95f7dbad7057728fdda8cfe8`（x86_64-pc-windows-gnu，release）。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。产物仅在本机交叉编译通过，未在 Windows 真机运行验证。
+- `P6-03`（磁盘 I/O 手动关闭时标题误报「需管理员权限」）本轮未做，留待下一轮。
+
 ## v1.0.5 — 2026-12-20
 
 ### 修复 / 加固

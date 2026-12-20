@@ -171,6 +171,7 @@ impl App {
                     self.config_failed = false;
                 } else {
                     self.config_failed = true;
+                    log_config_failure("开机自启写入失败（注册表权限受限），勾选未变更");
                 }
             }
             ID_RESET => {
