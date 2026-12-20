@@ -56,6 +56,9 @@ struct App {
     tick: u32,
     visible: bool,
     config_failed: bool,
+    /// 本次进程内一次「开机自启」注册表写入失败标志；仅进程内可见，不写进 ini、不持久化
+    /// （勾选态每次启动由注册表重查，持久化会复活陈旧告警）。
+    autostart_failed: bool,
     /// 上次 tip 文案采用的失败态，用于检测配置失败标志翻转后即时刷新。
     tip_failed: bool,
 }
@@ -168,9 +171,9 @@ impl App {
                 let want = !self.opts.autostart;
                 if set_autostart(want) {
                     self.opts.autostart = want;
-                    self.config_failed = false;
+                    self.autostart_failed = false;
                 } else {
-                    self.config_failed = true;
+                    self.autostart_failed = true;
                     log_config_failure("开机自启写入失败（注册表权限受限），勾选未变更");
                 }
             }
@@ -196,7 +199,7 @@ impl App {
             },
             _ => {}
         }
-        self.config_failed = save_config(&self.opts, self.x, self.y);
+        self.config_failed = config_failed_after_save(save_config(&self.opts, self.x, self.y));
     }
 
     // 保留基线取模写法（is_multiple_of 自 Rust 1.87.0 起稳定，高于 1.70 基线门槛，故不用）。
@@ -366,7 +369,19 @@ fn set_autostart(on: bool) -> bool {
 }
 
 // -------------------------------------------------------------------- menu -------
-unsafe fn show_menu(hwnd: HWND, o: &ViewOptions, config_failed: bool) -> Option<u32> {
+/// 纯判断：菜单灰条各自独立。`config_failed` 表 ini 写盘失败；`autostart_failed` 表本次自启
+/// 注册表写入失败。两条可同时出现；均为进程内标志，不进 ini。
+fn menu_notes(config_failed: bool, autostart_failed: bool) -> (bool, bool) {
+    (config_failed, autostart_failed)
+}
+
+/// 纯判断：把 `save_config` 的写盘结果翻成失败标志。`save_config` 成功返 `true`、失败返 `false`，
+/// 而 `config_failed` 语义为「写盘失败」，故取反；`save_config` 本体与 ini 文本一行不动。
+fn config_failed_after_save(wrote_ok: bool) -> bool {
+    !wrote_ok
+}
+
+unsafe fn show_menu(hwnd: HWND, o: &ViewOptions, config_failed: bool, autostart_failed: bool) -> Option<u32> {
     let menu = CreatePopupMenu();
     if menu.is_null() {
         return None;
@@ -396,8 +411,13 @@ unsafe fn show_menu(hwnd: HWND, o: &ViewOptions, config_failed: bool) -> Option<
     item!(menu, ID_RESET, "重置位置", false);
     item!(menu, ID_ABOUT, "关于 / 操作说明", false);
     AppendMenuW(menu, MF_SEPARATOR, 0, t.as_ptr());
-    if config_failed {
+    let (show_config, show_autostart) = menu_notes(config_failed, autostart_failed);
+    if show_config {
         let ft = wide("配置写入失败，详见 %TEMP%\\perfmon_panic.log");
+        AppendMenuW(menu, MF_GRAYED, ID_CONFIG_FAIL as usize, ft.as_ptr());
+    }
+    if show_autostart {
+        let ft = wide("开机自启写入失败（注册表权限受限），勾选未变更");
         AppendMenuW(menu, MF_GRAYED, ID_CONFIG_FAIL as usize, ft.as_ptr());
     }
     item!(menu, ID_EXIT, "退出", false);
@@ -463,7 +483,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) 
                 a.dragging = false;
                 (a.x, a.y, a.opts.clone())
             };
-            app().config_failed = save_config(&o, x, y);
+            app().config_failed = config_failed_after_save(save_config(&o, x, y));
             0
         }
         WM_LBUTTONDBLCLK => {
@@ -471,15 +491,15 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) 
             a.opts.compact = !a.opts.compact;
             a.redraw();
             let (x, y, o) = (a.x, a.y, a.opts.clone());
-            a.config_failed = save_config(&o, x, y);
+            a.config_failed = config_failed_after_save(save_config(&o, x, y));
             0
         }
         WM_RBUTTONUP | WM_CONTEXTMENU => {
-            let (h, o, failed) = {
+            let (h, o, failed, auto_failed) = {
                 let a = app();
-                (a.hwnd, a.opts.clone(), a.config_failed)
+                (a.hwnd, a.opts.clone(), a.config_failed, a.autostart_failed)
             };
-            if let Some(id) = show_menu(h, &o, failed) {
+            if let Some(id) = show_menu(h, &o, failed, auto_failed) {
                 app().apply_menu(id);
             }
             0
@@ -490,11 +510,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) 
                 let visible = app().visible;
                 app().set_visible(!visible);
             } else if low == WM_RBUTTONUP || low == WM_CONTEXTMENU {
-                let (h, o, failed) = {
+                let (h, o, failed, auto_failed) = {
                     let a = app();
-                    (a.hwnd, a.opts.clone(), a.config_failed)
+                    (a.hwnd, a.opts.clone(), a.config_failed, a.autostart_failed)
                 };
-                if let Some(id) = show_menu(h, &o, failed) {
+                if let Some(id) = show_menu(h, &o, failed, auto_failed) {
                     app().apply_menu(id);
                 }
             }
@@ -677,6 +697,7 @@ fn main() {
             tick: 0,
             visible: true,
             config_failed: false,
+            autostart_failed: false,
             tip_failed: false,
         });
         APP_PTR = Box::into_raw(app_box);
@@ -700,7 +721,7 @@ fn main() {
         let a = app();
         a.tray(NIM_DELETE, "");
         let (cx, cy, co) = (a.x, a.y, a.opts.clone());
-        a.config_failed = save_config(&co, cx, cy);
+        a.config_failed = config_failed_after_save(save_config(&co, cx, cy));
         let p = app_ptr();
         APP_PTR = std::ptr::null_mut();
         drop(Box::from_raw(p));
@@ -709,7 +730,7 @@ fn main() {
 
 #[cfg(test)]
 mod tip_tests {
-    use super::should_refresh_tip;
+    use super::{config_failed_after_save, menu_notes, should_refresh_tip};
 
     #[test]
     fn no_flip_non_decimal_is_false() {
@@ -723,6 +744,22 @@ mod tip_tests {
         // ② 未翻转但整十 → true
         assert!(should_refresh_tip(false, false, 10));
         assert!(should_refresh_tip(true, true, 20));
+    }
+
+    #[test]
+    fn config_failed_after_save_inverts() {
+        // 写盘成功 → 不置失败；写盘失败 → 置失败。
+        assert!(!config_failed_after_save(true));
+        assert!(config_failed_after_save(false));
+    }
+
+    #[test]
+    fn menu_notes_four_states() {
+        // ① 都 false；② 只有 config；③ 只有 autostart；④ 两个都真。两条独立，可同时出现。
+        assert_eq!(menu_notes(false, false), (false, false));
+        assert_eq!(menu_notes(true, false), (true, false));
+        assert_eq!(menu_notes(false, true), (false, true));
+        assert_eq!(menu_notes(true, true), (true, true));
     }
 
     #[test]

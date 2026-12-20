@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.7 — 2026-12-21
+
+### 修复 / 加固
+- **P7-01 开机自启失败在菜单上可见**：`App` 新增进程内标志 `autostart_failed`（不写进 ini、不持久化——勾选态每次启动都由注册表重查，持久化会复活陈旧告警）。`ID_AUTOSTART` 切换失败只置这个标志，不再借用 `config_failed`；菜单灰条改为 `config_failed` 与 `autostart_failed` 两条独立判断，可同时出现。上轮（v1.0.6）只把失败写进了 `%TEMP%\perfmon_panic.log`，界面上看不见，这条补的是界面。（`src/main.rs`）
+- **P7-01b 配置写盘失败标志方向订正**：`save_config()` 写盘成功返回 `true`、失败返回 `false`，而四个调用点（`apply_menu`、两处窗口鼠标消息、退出保存）把返回值直接赋给语义为「写盘失败」的 `config_failed`，方向是反的——改过菜单项之后，写盘成功反而让菜单灰条一直误报「配置写入失败」，真正写失败时反而不提示。现经纯函数 `config_failed_after_save()` 取反后赋值，`save_config()` 本体、返回契约与 ini 文本格式均未改。（`src/main.rs`）
+- **P7-02 磁盘 I/O 手动关闭时的标题误报**：磁盘段标题原先只看 `disk_io_ok`，把「用户关掉了 I/O 统计」和「开着但取不到（需管理员权限）」混成一句「I/O 统计需管理员权限」。现按 `(disk_io, disk_io_ok)` 三态分流：关闭 → 「磁盘 I/O 已关闭（菜单可开启）」；开启但失败 → 「I/O 统计需管理员权限」；正常 → `R/W` 速率。采样口径、分卷行布局、历史曲线门控均未动。（`src/ui.rs`）
+
+### 构建产物
+- 交叉编译产物（`perfmon.exe`）：360,448 字节，sha256 `3db431621007ff725edd24a70a521249a99e0bb63cefbb56f0c20a41456fbd90`（x86_64-pc-windows-gnu，release）。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。产物仅在本机交叉编译通过，未在 Windows 真机运行验证。
+
+### 测试
+- 新增 crate 内单测：菜单灰条四态（`menu_notes`）、写盘结果 → 失败标志两侧（`config_failed_after_save`）、磁盘标题三态（`disk_io_head`）。本机 `cargo test` 测试二进制因缺 Windows 导入库无法链接（基线同现），单测只经 `clippy --all-targets` 类型检查；断言另以纯逻辑 harness 在 Linux 真实跑通，且先跑出旧逻辑的红证据再跑绿。
+
 ## v1.0.6 — 2026-12-20
 
 ### 修复 / 加固

@@ -112,6 +112,21 @@ fn disk_pct(used: u64, total: u64) -> f32 {
     }
 }
 
+/// 磁盘 I/O 段标题三态：用户手动关闭 / 开启但无权限 / 开启且正常。纯判断，供 Linux harness 直测。
+enum DiskIoHead {
+    Closed,
+    NoPermission,
+    Ready,
+}
+
+fn disk_io_head(enabled: bool, ok: bool) -> DiskIoHead {
+    match (enabled, ok) {
+        (false, _) => DiskIoHead::Closed,
+        (true, false) => DiskIoHead::NoPermission,
+        (true, true) => DiskIoHead::Ready,
+    }
+}
+
 /// 按字符截断到 n 个字符，且不切断末尾字形的重音：
 /// 长度 ≤ n 时原样返回；截断后若被切掉的首字符是组合附加符号（U+0300–U+036F），
 /// 说明末尾字形被切半，先剥尾部附加符号再剥所属基字，避免「有基字没重音」或「孤立重音」。
@@ -669,10 +684,14 @@ impl Render {
         }
 
         // ---- Disk ----
-        let io_head = if m.disk_io_ok {
-            format!("R {}  W {}", fmt_rate(m.disk_read_bps), fmt_rate(m.disk_write_bps))
-        } else {
-            "I/O 统计需管理员权限".to_string()
+        let io_head = match disk_io_head(o.disk_io, m.disk_io_ok) {
+            DiskIoHead::Closed => "磁盘 I/O 已关闭（菜单可开启）".to_string(),
+            DiskIoHead::NoPermission => "I/O 统计需管理员权限".to_string(),
+            DiskIoHead::Ready => format!(
+                "R {}  W {}",
+                fmt_rate(m.disk_read_bps),
+                fmt_rate(m.disk_write_bps)
+            ),
         };
         self.section("磁盘  ·  STORAGE", &io_head);
         if m.disks.is_empty() {
@@ -951,7 +970,9 @@ impl Drop for Render {
 
 #[cfg(test)]
 mod truncate_tests {
-    use super::{disk_pct, fmt_bytes, mem_bytes, power_str, truncate_chars, util_pct};
+    use super::{
+        disk_io_head, disk_pct, fmt_bytes, mem_bytes, power_str, truncate_chars, util_pct, DiskIoHead,
+    };
 
     #[test]
     fn within_limit_returns_decomposed_unchanged() {
@@ -994,6 +1015,15 @@ mod truncate_tests {
         assert_eq!(truncate_chars("abc", 0), "");
         // 只有组合符号、没有基字（两个 U+0301），n=1：剥掉残留符号后无基字可 pop，结果为空，不 panic。
         assert_eq!(truncate_chars("\u{0301}\u{0301}", 1), "");
+    }
+
+    #[test]
+    fn disk_io_head_three_states() {
+        // ① 用户手动关闭 → Closed；② 开启但无权限 → NoPermission；③ 开启且正常 → Ready。
+        assert!(matches!(disk_io_head(false, false), DiskIoHead::Closed));
+        assert!(matches!(disk_io_head(false, true), DiskIoHead::Closed));
+        assert!(matches!(disk_io_head(true, false), DiskIoHead::NoPermission));
+        assert!(matches!(disk_io_head(true, true), DiskIoHead::Ready));
     }
 
     #[test]
