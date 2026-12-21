@@ -32,7 +32,7 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.7</p>
+        <p class="version-badge">v1.0.8</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
           单个约 <span class="num">352 KiB</span>（Release 实测 352.0 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
@@ -202,6 +202,17 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.8</span>
+            <span class="release-date">2026-12-22</span>
+          </div>
+          <ul>
+            <li>开着 GPU 监控但拿不到 NVML 时，提示不再带「菜单已关闭」——那句话描述的情形进不到这个分支，属过时措辞，现在只留「NVML 不可用（非 N 卡 / 驱动未装）」。</li>
+            <li>退出前不再写菜单用的失败标志（进程随即退出、没有消费者），只保留 <span class="mono">config.ini</span> 落盘；下次启动的自启态仍由注册表重新探测。</li>
+            <li>单文件体积 360,448 字节（352.0 KiB），采样口径、菜单与曲线门控均未变。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.7</span>
