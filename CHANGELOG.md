@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.8 — 2026-12-22
+
+### 修复 / 加固
+- **P8-A GPU 不可用提示去掉过时子句**：`o.gpu=true` 但拿不到 NVML 时，面板会画一句「NVML 不可用（非 N 卡 / 驱动未装 / 菜单已关闭）」。其中「菜单已关闭」描述的是关掉 GPU 监控的情形，而那种情形根本进不到这个分支——留着只会让人以为菜单状态出了问题。现在只留「NVML 不可用（非 N 卡 / 驱动未装）」。只改这一个字符串，分支结构、`GpuInfo` 字段与采样口径未动。（`src/ui.rs`）
+- **P8-C 退出路径去掉无消费者的标志写入**：退出前原本还有一句 `a.config_failed = config_failed_after_save(save_config(...))`，赋值后 App 立刻被 drop，没有任何代码再读这个标志。现在只保留 `save_config` 的 ini 落盘副作用、不再写标志，并在代码里注明原因（ini 里本来就没有这两个标志，下次启动的自启态由注册表重新探测）。`save_config` 本体、`config_failed_after_save` 与另外三处调用点未动。（`src/main.rs`）
+
+### 构建产物
+- 交叉编译产物（`perfmon.exe`，发布资产名 `PerfMon.exe`）：360,448 字节，sha256 `39123ba57bcee57d58d6107635f34da84a904216a48655b46e2d337838f0d87d`（x86_64-pc-windows-gnu，release）。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。本机构建不可字节复现（PE 头 `TimeDateStamp` / `CheckSum` 会差几字节），哈希仅作记录，不用于跨版本相等性比对。产物仅在本机交叉编译通过，未在 Windows 真机运行验证。
+
+### 测试
+- 本轮无新增可自动化断言的行为分支（一条是界面文案、一条是删除死写）；`cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` 退出码 0、0 告警。crate 内 `#[cfg(test)]` 单测在本机跑不了（PE 不可运行、host Linux 缺 Windows 导入库，基线同现），本轮只过 clippy 类型检查。
+
 ## v1.0.7 — 2026-12-21
 
 ### 修复 / 加固

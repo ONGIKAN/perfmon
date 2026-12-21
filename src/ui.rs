@@ -676,7 +676,7 @@ impl Render {
                     );
                 }
                 None => {
-                    self.text(self.pad, self.y, self.cw, self.px(22.0), "NVML 不可用（非 N 卡 / 驱动未装 / 菜单已关闭）", F_SMALL, DIM, false);
+                    self.text(self.pad, self.y, self.cw, self.px(22.0), "NVML 不可用（非 N 卡 / 驱动未装）", F_SMALL, DIM, false);
                     self.y += self.px(22.0);
                 }
             }

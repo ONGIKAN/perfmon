@@ -721,7 +721,9 @@ fn main() {
         let a = app();
         a.tray(NIM_DELETE, "");
         let (cx, cy, co) = (a.x, a.y, a.opts.clone());
-        a.config_failed = config_failed_after_save(save_config(&co, cx, cy));
+        // 退出前不再更新菜单标志：进程即将退出，无消费者；ini 里也不含这两个标志，
+        // 下次启动由注册表重新探测自启态。此处仅保留 ini 落盘副作用。
+        let _ = save_config(&co, cx, cy);
         let p = app_ptr();
         APP_PTR = std::ptr::null_mut();
         drop(Box::from_raw(p));
