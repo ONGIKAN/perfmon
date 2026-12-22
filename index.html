@@ -32,7 +32,7 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.8</p>
+        <p class="version-badge">v1.0.9</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
           单个约 <span class="num">352 KiB</span>（Release 实测 352.0 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
@@ -202,6 +202,18 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.9</span>
+            <span class="release-date">2026-12-23</span>
+          </div>
+          <ul>
+            <li>精简模式的 GPU 行不再把「监控开着但拿不到 NVML」说成「未启用」：现在按菜单开关分开显示——开着但取不到显示「NVML 不可用」，菜单真关掉才显示「未启用」。</li>
+            <li>README 的 GPU 说明改成与实现一致：NVML 缺失时 GPU 段不会隐藏，而是标题写「未检测到 NVIDIA GPU」、下面提示 NVML 不可用。</li>
+            <li>「配置写入失败」与「开机自启写入失败」两条灰条共用同一个占位菜单 id，本轮核清它不承担命令 / 图标 / tooltip / tip 语义，属有意安排，补注释钉死、不拆。</li>
+            <li>单文件体积 360,448 字节（352.0 KiB），采样口径、菜单与曲线门控均未变。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.8</span>
