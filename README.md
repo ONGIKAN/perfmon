@@ -64,7 +64,7 @@ cargo build --release
 ## 兼容性
 
 - Windows 10 / 11（x64）。需要 Vista+ 的 API，但仅针对 10/11 测试。
-- GPU 模块依赖 `nvml.dll`（随 NVIDIA 驱动安装）；不存在时该模块自动隐藏。
+- GPU 模块依赖 `nvml.dll`（随 NVIDIA 驱动安装）；缺失时 GPU 段不隐藏，标题显示「未检测到 NVIDIA GPU」并提示 NVML 不可用（非 N 卡 / 驱动未装）。
 - 磁盘 I/O 统计需要管理员权限，否则该模块自动隐藏。
 
 ## 许可

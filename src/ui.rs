@@ -551,7 +551,14 @@ impl Render {
                         };
                         format!("{}   {}   {}", util_pct(g.util_ok, g.util), temp, power_str(g.power_ok, g.power_w))
                     }
-                    None => "未启用 / 不可用".to_string(),
+                    None => {
+                        // 菜单开关仍可区分两种 None：o.gpu=false 是监控被关；o.gpu=true 是开着但 NVML 取不到
+                        if o.gpu {
+                            "NVML 不可用".to_string()
+                        } else {
+                            "未启用".to_string()
+                        }
+                    }
                 },
                 C_GPU,
                 m.gpu.as_ref().map(|g| g.util as f32).unwrap_or(0.0),

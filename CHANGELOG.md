@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.9 — 2026-12-23
+
+### 修复 / 加固
+- **P9-A README 的 GPU 说明与实现对齐**：README 原先写「`nvml.dll` 不存在时该模块自动隐藏」，但代码从不隐藏——完整模式在 `o.gpu=true` 且 NVML 取不到时仍画 GPU 段，标题写「未检测到 NVIDIA GPU」、下面再提示 NVML 不可用。改成如实描述。只动 README 这一行，没有把代码改成「真隐藏」（那是对外行为变更）。（`README.md`）
+- **P9-C1 精简模式的 GPU 行不再把「开着但取不到」说成「未启用」**：精简模式原来只有一句「未启用 / 不可用」，而 `m.gpu == None` 同时覆盖「菜单里关了 GPU 监控」和「监控开着但 NVML 取不到」两种情形，后者会让用户以为是自己关掉的。现在按菜单开关分支：`o.gpu == true` → 「NVML 不可用」，`o.gpu == false` → 「未启用」。`Some` 分支、完整模式 GPU 段、采样口径与历史曲线均未动。（`src/ui.rs`）
+- **P9-B 两条失败灰条共用占位 id 补注释说明（不拆）**：`ID_CONFIG_FAIL` 被「配置写入失败」「开机自启写入失败」两条灰条共用。核过分派表：两条灰条都是 `MF_GRAYED` 不可点击，`apply_menu` 没有任何分支匹配该 id，它也不承担图标 / tooltip / tip 语义——共用是有意安排。因此不在本轮拆 id（拆了只是给一个尚不存在的点击消费者补结构，且菜单构造路径无单测覆盖），改为在常量与灰条段各补一段注释把这件事钉死。（`src/main.rs`）
+
+### 构建产物
+- 交叉编译产物（`perfmon.exe`，发布资产名 `PerfMon.exe`）：360,448 字节，sha256 `a97a3c0ec8724c18f1eec6994e774824ae06403b82db3e5e2f0a22b283e51750`（x86_64-pc-windows-gnu，release）。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。本机构建不可字节复现（PE 头 `TimeDateStamp` / `CheckSum` 会差几字节），哈希仅作记录，不用于跨版本相等性比对。产物仅在本机交叉编译通过，未在 Windows 真机运行验证。
+
+### 测试
+- `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings`：退出码 0、0 告警。
+- 二进制字面量核对：旧复合串「未启用 / 不可用」在产物中命中 0 次、源码无残留；「NVML 不可用」命中 2 次（精简模式新分支与完整模式既有提示）；单独「未启用」命中 1 次（精简模式关闭分支）。
+- 本轮三条都是文案 / 注释 / 文档，没有新增可自动化断言的行为分支；crate 内 `#[cfg(test)]` 单测在本机跑不了（PE 不可运行、host Linux 缺 Windows 导入库，基线同现），本轮只过 clippy 类型检查，不声称单测通过。
+
 ## v1.0.8 — 2026-12-22
 
 ### 修复 / 加固

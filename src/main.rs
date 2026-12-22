@@ -30,6 +30,9 @@ const ID_AUTOSTART: u32 = 114;
 const ID_RESET: u32 = 115;
 const ID_ABOUT: u32 = 116;
 const ID_EXIT: u32 = 117;
+// 两条失败灰条（配置写入失败 / 开机自启写入失败）共用此占位 menu id。
+// 两条灰条均为 MF_GRAYED、不可点击；apply_menu 的命令分派从不匹配该 id，
+// 它也不承担图标 / tooltip / tip 语义。共用同一 id 是有意为之，不是复制粘贴遗漏。
 const ID_CONFIG_FAIL: u32 = 118;
 
 static mut APP_PTR: *mut App = std::ptr::null_mut();
@@ -412,6 +415,8 @@ unsafe fn show_menu(hwnd: HWND, o: &ViewOptions, config_failed: bool, autostart_
     item!(menu, ID_ABOUT, "关于 / 操作说明", false);
     AppendMenuW(menu, MF_SEPARATOR, 0, t.as_ptr());
     let (show_config, show_autostart) = menu_notes(config_failed, autostart_failed);
+    // 两条灰条共用 ID_CONFIG_FAIL 占位 id：均 MF_GRAYED 不可点、apply_menu 从不匹配，
+    // 共用为有意安排（见该常量上方注释），此处保持不拆。
     if show_config {
         let ft = wide("配置写入失败，详见 %TEMP%\\perfmon_panic.log");
         AppendMenuW(menu, MF_GRAYED, ID_CONFIG_FAIL as usize, ft.as_ptr());
