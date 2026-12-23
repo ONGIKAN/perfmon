@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.0.10 — 2026-12-24
+
+### 修复 / 加固
+- **P10-B 网络累计计数器回绕（32 位计数器跨 4 GiB 后整帧流量丢失）**：`MIB_IFROW.dwInOctets / dwOutOctets` 是 `DWORD`（u32），单卡累计过 4 GiB 必然回绕。旧实现把各接口计数器先求和再和上一帧求和值做 `saturating_sub`，一旦任一接口回绕，`cur < prev` 被钳成 0，**整帧所有接口的流量一起归零**（不只回绕那张卡），会话累计同步少计。现在改为逐接口保存上一帧 `(dwIndex, in, out)`，逐卡做 `wrapping_sub` 环绕折算后再聚合：单卡跨 2^32 那帧能算出真实增量（例：4,294,967,000 → 1,000 得 1,296 字节），未回绕的卡不受牵连；单帧增量超过按链路速率折算的上限（帧字节 × 1.25，下限 1 MiB）视为计数器复位 / 驱动抖动，钳 0，不喷峰值。正常帧（`cur ≥ prev` 且增量未超上限）数值与旧实现完全一致。（`src/metrics.rs`、新增 `src/netwrap.rs`）
+- **P10-C README 磁盘行与实现对齐**：原文写「需要管理员权限，否则该模块自动隐藏」，但代码是三态保留段——未取得权限时不隐藏、标题显示「I/O 统计需管理员权限」，菜单关闭时标题显示「磁盘 I/O 已关闭（菜单可开启）」。改成如实描述，与上一版 GPU 行同一口径。（`README.md`）
+
+### 结构
+- 新增 `src/netwrap.rs`：只放两个不依赖任何 Windows / FFI 类型的纯函数（`wrap_delta_u32`、`net_aggregate`），供 Linux 侧 harness 用 `include!` 直接编译**同一份源码**断言，不在仓库里复制一份等价实现。`src/main.rs` 只加一行 `mod netwrap;`。
+- 未动：ini 字段名与解析口径、注册表 Run 键路径与键名、`#[repr(C)]` FFI 布局、`GpuInfo` / `Metrics` 字段名与类型、`src/winapi.rs`、`src/ui.rs` 渲染。
+
+### 构建产物
+- 交叉编译产物（`perfmon.exe`，发布资产名 `PerfMon.exe`）：360,960 字节，sha256 `c501bab3eff208a835ab2d4ed53a65b508c45b42a0c4504433c4821499b1cff9`（x86_64-pc-windows-gnu，release）。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。本机构建不可字节复现（PE 头 `TimeDateStamp` / `CheckSum` 会差几字节），哈希仅作记录，不用于跨版本相等性比对。
+- 本轮产物体积比 v1.0.9 的 360,448 字节多 512 字节，来自新增的逐接口行表与环绕折算路径。
+
+### 测试
+- `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings`：退出码 0、0 告警。
+- Linux harness（`plans/harness/plan10_net_wrap.rs`，用 `include!` 引入真实的 `src/netwrap.rs`，`rustc --edition 2021 -O` 编译）：编译退出码 0、运行退出码 0，输出 `ALL PLAN10 WRAP CHECKS PASSED`。六类断言全部通过：正常增量（10,000 / 3,000）、恰好跨 2^32（4,294,967,000 → 1,000 得 1,296）、单帧超大增量超上限钳 0、仅部分网卡回绕（10,000 + 1,296 = 11,296）、`dt = 0` 钳 1 不 panic、首帧无 prev 不计增量。
+- 二进制字面量核对**本轮不适用**：本次改动没有新增任何用户可见字符串，且 crate 未引用 `CARGO_PKG_VERSION`，产物里既没有 `1.0.10` 也没有 `1.0.9` 字面量（两条均实测命中 0 次），无法用「新字面量命中 / 旧字面量不命中」验证。功能证据是上面那条指向真实源码的 harness。
+- crate 内 `#[cfg(test)]` 单测在本机跑不了（PE 不可运行、host Linux 缺 Windows 导入库，基线同现），本轮未跑 `cargo test`，不声称单测通过。
+
+### 本轮没做什么 / 没验证什么
+- 没做：`GetIfTable2` + `MIB_IF_ROW2` 换 64 位计数器 API（真机不可验，CHANGELOG `P2-05` 已登记顺延）；N4 类「`cur ≥ prev` 但异常大跳变」的虚高防护；高 DPI / 多屏 / 拖拽（D5）。
+- 没验证：**Windows 真机零运行**——逐接口配对、miniport 别名去重、回绕帧的真实速率与会话累计显示、`cap` 在真实链路速率下是否过严过宽，均未在真机观察。已知边界：多卡同一帧同时回绕、单帧跨两圈（单帧读数无法区分一圈两圈）不做防护；README 的磁盘段三态描述未经真机行为复核。
+
 ## v1.0.9 — 2026-12-23
 
 ### 修复 / 加固

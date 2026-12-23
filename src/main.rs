@@ -2,6 +2,7 @@
 #![allow(non_snake_case)]
 
 mod metrics;
+mod netwrap;
 mod ui;
 mod winapi;
 

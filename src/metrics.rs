@@ -429,8 +429,8 @@ fn query_cpu_perf() -> Option<Vec<SysProcPerf>> {
     }
 }
 
-fn query_network_totals() -> Option<(u64, u64, usize, u64)> {
-    // (in octets, out octets, active interface count, highest link speed)
+fn query_network_totals() -> Option<(Vec<crate::netwrap::NetRow>, usize, u64)> {
+    // ((dwIndex, in octets, out octets) per row, active interface count, highest link speed)
     // GetIfTable pads each row beyond sizeof(MIB_IFROW) (860 bytes observed on Win11),
     // so never assume stride == sizeof(MIB_IFROW). Locate rows by their device-name
     // prefix instead; the first 600 bytes of every row match MIB_IFROW exactly.
@@ -478,11 +478,11 @@ fn query_network_totals() -> Option<(u64, u64, usize, u64)> {
         if starts.is_empty() {
             return None;
         }
-        let (mut din, mut dout) = (0u64, 0u64);
+        let mut rows: Vec<crate::netwrap::NetRow> = Vec::with_capacity(16);
         let (mut cnt, mut link) = (0usize, 0u64);
         // Windows exposes several aliases per physical NIC with identical counters.
         // Deduplicate by counter pair so traffic is not counted 2-4x.
-        let mut seen: Vec<(u64, u64)> = Vec::with_capacity(16);
+        let mut seen: Vec<(u32, u32)> = Vec::with_capacity(16);
         for p in starts.iter().take(256) {
             let r = &*(bytes.as_ptr().add(*p) as *const MIB_IFROW);
             if r.dwType == IF_TYPE_SOFTWARE_LOOPBACK
@@ -496,14 +496,13 @@ fn query_network_totals() -> Option<(u64, u64, usize, u64)> {
             if (r.dwSpeed as u64) > link {
                 link = r.dwSpeed as u64;
             }
-            let pair = (r.dwInOctets as u64, r.dwOutOctets as u64);
+            let pair = (r.dwInOctets, r.dwOutOctets);
             if pair != (0, 0) && !seen.contains(&pair) {
                 seen.push(pair);
-                din += pair.0;
-                dout += pair.1;
+                rows.push((r.dwIndex, r.dwInOctets, r.dwOutOctets));
             }
         }
-        Some((din, dout, cnt, link))
+        Some((rows, cnt, link))
     }
 }
 
@@ -516,7 +515,7 @@ pub struct Sampler {
     prev_cpu: Option<Vec<(u64, u64, u64)>>,
     prev_procs: HashMap<u32, ProcPrev>,
     proc_wall: u64,
-    prev_net: Option<(u64, u64)>,
+    prev_net: Option<Vec<crate::netwrap::NetRow>>, // (dwIndex, in, out)
     prev_net_tick: u64,
     prev_disk: Option<(u64, u64)>,
     prev_disk_tick: u64,
@@ -911,21 +910,26 @@ impl Sampler {
         }
 
         // ---- Network --------------------------------------------------------------
-        if let Some((din, dout, cnt, link)) = query_network_totals() {
-            if let Some((pin, pout)) = self.prev_net {
-                let dt = wall.saturating_sub(self.prev_net_tick).max(1);
-                let dd = din.saturating_sub(pin).saturating_mul(1000) / dt;
-                let du = dout.saturating_sub(pout).saturating_mul(1000) / dt;
+        if let Some((rows, cnt, link)) = query_network_totals() {
+            let dt = wall.saturating_sub(self.prev_net_tick).max(1);
+            // cap：单帧合理性上限，按链路速率折算（链路字节上限 × 1.25 余量）。
+            // link 读不到（0）时给 1 MiB/帧 下限，避免 cap 被压成 0 把全部增量误钳 0。
+            let frame_bytes = link.saturating_mul(dt) / 1000 / 8;
+            let cap = frame_bytes.saturating_mul(5) / 4;
+            let cap = cap.max(1 << 20);
+            let prev = self.prev_net.as_deref().unwrap_or(&[]);
+            let (di, du, stored) = crate::netwrap::net_aggregate(&rows, prev, cap);
+            if self.prev_net.is_some() {
+                let dd = di.saturating_mul(1000) / dt;
+                let du_bps = du.saturating_mul(1000) / dt;
                 m.net_down_bps = dd;
-                m.net_up_bps = du;
-                self.net_session_down = self.net_session_down
-                    .saturating_add(din.saturating_sub(pin));
-                self.net_session_up = self.net_session_up
-                    .saturating_add(dout.saturating_sub(pout));
+                m.net_up_bps = du_bps;
+                self.net_session_down = self.net_session_down.saturating_add(di);
+                self.net_session_up = self.net_session_up.saturating_add(du);
             }
             m.net_if_count = cnt;
             m.net_link_bps = link;
-            self.prev_net = Some((din, dout));
+            self.prev_net = Some(stored);
             self.prev_net_tick = wall;
         }
         m.net_session_down = self.net_session_down;
