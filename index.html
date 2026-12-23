@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PerfMon — 零依赖的 Windows 悬浮系统性能监控器</title>
-  <meta name="description" content="PerfMon 是单个约 352 KiB（Release 实测 352.0 KiB）的 Windows 悬浮性能监控器：零依赖、无后台线程、无渲染循环、无需安装。监控 CPU、内存、GPU、磁盘、网络与进程。" />
+  <meta name="description" content="PerfMon 是单个约 352 KiB（Release 实测 352.5 KiB）的 Windows 悬浮性能监控器：零依赖、无后台线程、无渲染循环、无需安装。监控 CPU、内存、GPU、磁盘、网络与进程。" />
   <link rel="icon" href="data:," />
   <link rel="preconnect" href="https://cdn-font.hyperos.mi.com" crossorigin />
   <link rel="preconnect" href="https://cdn-file.hyperos.mi.com" crossorigin />
@@ -32,15 +32,15 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.9</p>
+        <p class="version-badge">v1.0.10</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
-          单个约 <span class="num">352 KiB</span>（Release 实测 352.0 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
+          单个约 <span class="num">352 KiB</span>（Release 实测 352.5 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
           双击运行，无需安装。
         </p>
         <ul class="hero-meta" aria-label="核心特性">
           <li>零依赖</li>
-          <li>~352 KiB（360,448 字节）</li>
+          <li>~352 KiB（360,960 字节）</li>
           <li>无后台线程</li>
           <li>无渲染循环</li>
           <li>无需安装</li>
@@ -187,7 +187,7 @@
         <aside class="download-card">
           <p class="download-os">Windows</p>
           <h3>PerfMon.exe</h3>
-          <p class="download-meta">x64 · 约 352 KiB（Release 实测 352.0 KiB）· 免安装</p>
+          <p class="download-meta">x64 · 约 352 KiB（Release 实测 352.5 KiB）· 免安装</p>
           <p class="download-desc">纯 Win32 + GDI，手写 FFI 绑定，无任何外部 crate。</p>
           <a class="btn btn-primary" href="https://github.com/ONGIKAN/perfmon/releases/latest">下载最新版本</a>
           <p class="download-note">全部版本历史见 <a href="https://github.com/ONGIKAN/perfmon/releases" target="_blank" rel="noreferrer">GitHub Releases</a>。</p>
@@ -202,6 +202,18 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.10</span>
+            <span class="release-date">2026-12-24</span>
+          </div>
+          <ul>
+            <li>修网络累计计数器回绕：<span class="mono">MIB_IFROW</span> 的收发字节数是 32 位，单卡累计过 4 GiB 必然回绕。旧逻辑先把所有网卡计数器求和再和上一帧比，一张卡回绕就把整帧所有网卡的流量一起钳成 0（会话累计同步少计）。现在改为逐接口记上一帧并按网卡各自做环绕折算，一张卡回绕不再牵连其他卡。</li>
+            <li>单帧增量超过「链路速率帧字节 × 1.25（下限 1 MiB）」按计数器复位 / 驱动抖动处理，钳 0，避免异常跳变喷出虚假峰值。正常帧数值与上一版一致。</li>
+            <li>README 的磁盘行改成与实现一致：未取得管理员权限时该段不隐藏，标题写「I/O 统计需管理员权限」；菜单关闭时写「磁盘 I/O 已关闭（菜单可开启）」。</li>
+            <li>单文件体积 360,960 字节（352.5 KiB）。Windows 真机未运行验证，逐接口配对与上限宽严未在真机观察。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.9</span>
