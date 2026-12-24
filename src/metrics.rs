@@ -430,7 +430,7 @@ fn query_cpu_perf() -> Option<Vec<SysProcPerf>> {
 }
 
 fn query_network_totals() -> Option<(Vec<crate::netwrap::NetRow>, usize, u64)> {
-    // ((dwIndex, in octets, out octets) per row, active interface count, highest link speed)
+    // ((dwIndex, in octets, out octets, link speed bps) per row, active interface count, highest link speed)
     // GetIfTable pads each row beyond sizeof(MIB_IFROW) (860 bytes observed on Win11),
     // so never assume stride == sizeof(MIB_IFROW). Locate rows by their device-name
     // prefix instead; the first 600 bytes of every row match MIB_IFROW exactly.
