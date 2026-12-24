@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.0.11 — 2026-12-25
+
+### 修复 / 加固
+- **P11-B2 网络逐卡上限：cap 从「最快网卡全局基准」收紧到「本卡链路速率」**：v1.0.10 的合理性上限按本机最大链路速率折算（帧字节 × 1.25，下限 1 MiB），慢网卡异常跳变会吃快卡的宽松上限、难以被拦下。现在行表带本卡 `dwSpeed`，聚合时逐卡经 `frame_cap(链路速率, dt)` 算本行上限再各自钳制；`NetRow` 增加第四元素 `speed_bps`，会话累计仍复用同一增量，口径不变。（`src/netwrap.rs`、`src/metrics.rs`）
+- **`wrap_delta_u32` 判定口径注释显式化**：`cur ≥ prev` 为普通增量、`cur < prev` 按一次 2^32 环绕折算，折算值超 cap 判复位或跨两圈异常钳 0；函数体数值与上一版一致。注释明写单帧跨两圈不可检测（`wrapping_sub` 只给模 2^32 小差值，一圈/两圈无法从单帧读数区分），该边界本轮不防护。（`src/netwrap.rs`）
+
+### 行为变化边界（如实记录）
+- **正常帧数值不变**：`cur ≥ prev` 且增量未超本卡上限时，差值与会话累计与旧实现一致。
+- **唯一收紧的情形**：某张慢卡单帧增量为真、但超过它自己链路速率的物理上限——旧实现按最快网卡的全局 cap 放行（虚高），改后逐卡 cap 钳 0。例：100 Mbps 卡 dt=1s，本卡上限 15,625,000 字节/帧；同帧 1 Gbps 卡 100,000,000 字节增量仍低于本卡上限 156,250,000，照常放行。
+- **已知误钳风险**：若某驱动把 `dwSpeed` 报得远小于真实速率，该卡正常流量会被误钳 0；1 MiB/帧 下限（≈8.4 Mbps @ dt=1s）只兜住链路速率读成 0 或误报极小的慢链路，兜不住「报错速率的快链路」。
+
+### 结构
+- 新增纯函数 `frame_cap(speed_bps, dt_ms)`：链路速率 × dt/8 × 1.25 余量，不含下限；1 MiB 下限在 `net_aggregate` 调用侧兜底。`net_aggregate` 第三参数由全局 `cap` 改为 `dt_ms`，逐卡算上限。
+- 未动：ini 字段名与解析口径、注册表 Run 键路径与键名、`#[repr(C)]` FFI 布局、`GpuInfo` / `Metrics` 字段名与类型、`src/winapi.rs`、`src/ui.rs` 渲染。
+
+### 构建产物
+- 交叉编译产物（`perfmon.exe`，发布资产名 `PerfMon.exe`）：360,960 字节，sha256 `1e6c696b8f882998b0cbab1f75264f16a164dcdd3bf4cc3893796bf8688e3759`（x86_64-pc-windows-gnu，release）。体积与 v1.0.10 相同（360,960 字节），代码量变化落在对齐填充内，未撑出新的节边界。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。本机构建不可字节复现（PE 头 `TimeDateStamp` / `CheckSum` 会差几字节），哈希仅作记录，不用于跨版本相等性比对。
+
+### 测试
+- `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings`：退出码 0、0 告警。
+- Linux harness（`plans/harness/plan11_n4_wrap.rs`，用 `include!` 引入真实的 `src/netwrap.rs`，`rustc --edition 2021 -O` 编译）：编译退出码 0、运行退出码 0，输出 `E5 two-wrap unknown boundary: delta=400 (expected 400, not protected)` 与 `ALL PLAN11 N4 CHECKS PASSED`。断言实跑数字：E1 正常增量 10,000；E2 跨 2^32 得 1,296；E3 复位折算超 cap 钳 0；E4 `cur ≥ prev` 大跳变钳 0；E5 两圈边界 400（仅记录不防护）；E6 聚合 11,296 / 3,000；E7 快卡放行 100,000,000、慢卡钳 0；E8 速率读 0 卡 10,000 字节增量受下限兜底。
+- 二进制字面量核对本轮不适用：本次改动没有新增用户可见字符串，crate 未引用 `CARGO_PKG_VERSION`，不做「字面量命中」验收。
+- crate 内 `#[cfg(test)]` 单测在本机跑不了（PE 不可运行、host Linux 缺 Windows 导入库，基线同现），本轮未跑 `cargo test`，不声称单测通过。
+
+### 本轮没做什么 / 没验证什么
+- 没做：`GetIfTable2` + `MIB_IF_ROW2` 换 64 位计数器 API（1352 字节手写 FFI 布局 host 不可执行验证、别名 Luid 身份未查清，顺延到带真机检查点的专门补丁）；单帧跨两圈防护；cap 斜率判定 / 计数器复位持久化标记；高 DPI / 多屏 / 拖拽（D5）；`menu_notes`。
+- 没验证：**Windows 真机零运行**——逐接口配对、miniport 别名去重、`dwSpeed` 读数稳定性、逐卡上限在真实链路波动下是否过严过宽、误钳风险是否在真实网卡上出现，均未在真机观察。harness 只覆盖纯函数，行表带速率与 prev 落库时机的接线层 host 不可执行。
+
 ## v1.0.10 — 2026-12-24
 
 ### 修复 / 加固
