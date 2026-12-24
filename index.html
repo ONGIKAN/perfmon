@@ -32,7 +32,7 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.10</p>
+        <p class="version-badge">v1.0.11</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
           单个约 <span class="num">352 KiB</span>（Release 实测 352.5 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
@@ -202,6 +202,19 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.11</span>
+            <span class="release-date">2026-12-25</span>
+          </div>
+          <ul>
+            <li>合理性上限从「按最快网卡算」改成「按每张卡自己的链路速率算」：100 Mbps 的卡一帧报出 200 MB 这种不可能的跳变，过去会借用 1 Gbps 卡的宽松额度被放行，现在按本卡上限钳 0；同帧 1 Gbps 卡 100 MB 的正常增量不受影响。</li>
+            <li>1 MiB/帧 下限保留兜底：某张卡速率读成 0 时，正常帧不会被误钳成 0。正常帧数值与会话累计与上一版一致。</li>
+            <li>回绕判定的两种情形（普通增量 / 跨 2^32 折算超上限按复位处理）写成显式注释，并明写「单帧跨两圈不可检测」。</li>
+            <li>本轮<b>没有</b>换 <span class="mono">GetIfTable2</span> / <span class="mono">MIB_IF_ROW2</span> 64 位计数器 API：链接层面可行（同属已链接的 iphlpapi），但 1352 字节结构体手写布局、接口索引在禁用/启用后会跳变、别名行是否共享 Luid 未查清，且解析层在本机无法执行验证，留待带真机检查点的专门补丁。</li>
+            <li>单文件体积 360,960 字节（352.5 KiB），与上一版相同。Windows 真机未运行验证，误钳风险（驱动把速率报小）未量化。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.10</span>
