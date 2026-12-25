@@ -1,5 +1,44 @@
 # Changelog
 
+## v1.0.12 — 2026-12-26
+
+> **本版 `src/` 0 行改动。** 这是一次「结案 + 测试资产入库」的补丁版：N4 剩下的三条候选全部给出裁定（两条不改、一条需真机前置），并把此前躺在未跟踪 `plans/` 里的纯函数 harness 搬进仓库跟踪树、补两条新断言。功能行为与 v1.0.11 等价。
+
+### 裁定：N4 剩余三条
+
+- **单帧跨两圈——不做，按不可判定结案。** `netwrap.rs:21` 的 `wrapping_sub` 只给出模 2^32 的余数；同一个 `(cur, prev)` 背后可能是「一次环绕」「两次环绕」「计数器复位」三种互斥真值，真值圈数 `k` 不在单帧读数里。加强 dt 物理上限比较、加第二阈值分级，都不产生新的观测量，只会把现在放的放成钳、把现在钳的放成放，且无法在纯函数层证明哪边对。**这不是「暂时没做」而是「单帧读数不足以判定」**：缺的是信息，不是测试手段。
+- **`cur ≥ prev` 异常大跳变——已闭合，不重复实现。** 逐行核：`netwrap.rs:21-22` 的 `wrapping_sub` 在 `cur ≥ prev` 时就是普通减法，`d > cap` 一律钳 0；`:38` 的 cap 是逐卡的，入向出向共用同一条。harness E4（增量 4,294,966,295 钳 0）、E7/E9（慢卡 200 MB / 150 MB 钳 0，快卡正常增量放行）实跑通过。不存在「`cur ≥ prev` 但超本卡上限仍被放行」的出口。
+- **`dwSpeed` 失真导致误钳——本轮不落地，缺真机前置。** 现状兜底是每帧 1 MiB 下限（dt=1s 时 ≈ 8.39 Mbps）：一张真实 100 Mbps 的卡若把速率误报成 5 Mbps，正常一帧 12,500,000 字节是下限的 11.92 倍，仍会被钳 0。可行的补救方向是「误报低速时 fallback 到全局最快链路 cap」，但它**会把 v1.0.11 修掉的借用缺陷部分带回来**：
+
+  | 误报卡一帧增量 | 现状（逐卡 cap） | fallback 到全局最快 cap（1 Gbps 邻居） |
+  | --- | --- | --- |
+  | 12,500,000（真实 100 Mbps 流） | 0（误钳） | 12,500,000（放行，目标达成） |
+  | 150,000,000（异常跳变） | 0（钳制） | 150,000,000 ≤ 156,250,000 → **放行（借用）** |
+
+  而且判定「一张卡是真慢还是误报」需要阈值 S，S 取低兜不住 5 Mbps 量级误报、取高会把真 10 Mbps 链路误判成误报；驱动是否误报、误报分布、真实协商速率，在 Linux host 上一条都观测不到。**没有真机样本之前，这个改动是拿一个已披露的误钳换一个已修复的虚高，不做。**
+
+### 新增：纯函数 harness 入库
+
+- 新增 `tools/netwrap_checks/`：`netwrap_checks.rs`（`include!("../../src/netwrap.rs")` 引真实源码，不复制实现）、`run.sh`（一键编译+运行，退出码写 `.exit` 不被管道吞）、`README.md`（说明为何不能进 `cargo test`：crate 只对 Windows target 编译，`src/winapi.rs` 的 extern 链接系统库，host Linux 上 cargo 编不过）。
+- **E1–E8** 从 `plans/harness/plan11_n4_wrap.rs` 迁入，语义不变。
+- **新增 E9**：一帧内 100 Mbps 卡 A + 2.5 Gbps 卡 B，A 的 cap = 15,625,000、B 的 cap = 390,625,000；给 A 喂 150,000,000 字节（超 A 上限、低于 B 上限）→ 钳 0，B 的 100,000,000 正常增量照常计入，聚合 `di = 100,000,000`。这条把「慢卡不借快卡额度」钉成回归断言。
+- **新增 E10**：`frame_cap(0, 1000) == 0`，确认纯函数本身不含下限；聚合侧 1 MiB 下限的兜底由 E8 覆盖，不重复造断言。
+
+### 验证
+
+- `bash tools/netwrap_checks/run.sh` → 退出码 **0**，末尾 `ALL NETWRAP CHECKS PASSED`，E1–E10 逐条打印。
+- `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，warning **0**。
+- `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。
+- 交叉编译产物（`perfmon.exe`，发布资产名 `PerfMon.exe`）：360,960 字节，sha256 `dde27d534dc09bd2667d97e030176978896c2804d167730babbebbf333b8de86`（x86_64-pc-windows-gnu，release）。**本轮 `src/` 未改，产物与 v1.0.11 功能等价**；体积相同、字节不同（PE 头 `TimeDateStamp` / `CheckSum` 差异），本机构建不可字节复现，哈希仅作记录、不用于跨版本相等性比对。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。
+- `git diff --numstat`：`Cargo.toml` 1/1、`CHANGELOG.md` 新增、`tools/` 三个新文件；`src/` 0/0。
+
+### 本轮没做什么 / 没验证什么
+
+- Windows 真机未运行验证：逐卡上限的实际拦截效果、`dwSpeed` 协商速率与误报情况、`MIB_IF_ROW2` 布局与 `InterfaceIndex` 跳变（`GetIfTable2` 迁移按「host 不可验证」继续搁置，不再回头）。
+- `tools/netwrap_checks/*.rs` 不在 cargo target 内，不经 `cargo clippy`；其类型正确性只由 `run.sh` 的 `rustc -O` 编译通过佐证。
+- crate 内没有 `#[cfg(test)]` 单测（crate 只对 Windows target 编译），本轮未跑 `cargo test`，不声称单测通过。
+- `metrics.rs` 采样块接线、跨帧逐接口配对、别名去重属 host 不可执行范围，harness 覆盖不到。
+
 ## v1.0.11 — 2026-12-25
 
 ### 修复 / 加固

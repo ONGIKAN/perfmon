@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "perfmon"
-version = "1.0.11"
+version = "1.0.12"
