@@ -32,7 +32,7 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.11</p>
+        <p class="version-badge">v1.0.12</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
           单个约 <span class="num">352 KiB</span>（Release 实测 352.5 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
@@ -202,6 +202,18 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.12</span>
+            <span class="release-date">2026-12-26</span>
+          </div>
+          <ul>
+            <li>本版 <b>源码 0 行改动</b>，是一次「结案 + 测试资产入库」的补丁版，功能行为与 v1.0.11 等价。</li>
+            <li>回绕判定剩下的三条候选全部给出裁定：<b>单帧跨两圈</b>按「单帧读数不足以判定」结案（一次/两次环绕/复位在同一对读数里互斥，纯函数层无法区分）；<b>cur ≥ prev 大跳变</b>已由逐卡上限闭合，不重复实现；<b>dwSpeed 误报导致误钳</b>需真机样本才能定阈值，且回退到「全局最快链路上限」会把 v1.0.11 修掉的「慢卡借用快卡额度」带回来（150 MB 异常跳变会被放行），本轮不做。</li>
+            <li>新增 <span class="mono">tools/netwrap_checks/</span>：用 <span class="mono">include!</span> 引真实 <span class="mono">src/netwrap.rs</span> 的纯函数校验，一条命令复跑 E1–E10。新增 E9（100 Mbps 卡在 2.5 Gbps 邻居下仍被钳 0，不借额度）与 E10（速率 0 时纯函数返回 0，下限由聚合层兜）。</li>
+            <li>单文件体积 360,960 字节（352.5 KiB）。本轮未改源码，产物与 v1.0.11 功能等价、字节不同（编译时间戳差异）。Windows 真机仍未验证，误钳风险与真实协商速率未观测。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.11</span>
