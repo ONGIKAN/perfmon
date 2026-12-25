@@ -29,7 +29,7 @@
 - `bash tools/netwrap_checks/run.sh` → 退出码 **0**，末尾 `ALL NETWRAP CHECKS PASSED`，E1–E10 逐条打印。
 - `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，warning **0**。
 - `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。
-- 交叉编译产物（`perfmon.exe`，发布资产名 `PerfMon.exe`）：360,960 字节，sha256 `dde27d534dc09bd2667d97e030176978896c2804d167730babbebbf333b8de86`（x86_64-pc-windows-gnu，release）。**本轮 `src/` 未改，产物与 v1.0.11 功能等价**；体积相同、字节不同（PE 头 `TimeDateStamp` / `CheckSum` 差异），本机构建不可字节复现，哈希仅作记录、不用于跨版本相等性比对。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。
+- 交叉编译产物（`perfmon.exe`，发布资产名 `PerfMon.exe`）：360,960 字节，sha256 `dde27d534dc09bd2667d97e030176978896c2804d167730babbebbf333b8de86`（x86_64-pc-windows-gnu，release）。**本轮 `src/` 未改，产物与 v1.0.11 功能等价**（严格说：相对 `v1.0.11` 这个 tag，`src/` 仅差 `metrics.rs` 一行注释——v1.0.11 发布后 `a60c3cc` 的注释订正；注释不进产物，`src/` 相对 v1.0.11 之后的最新 main `a60c3cc` 才是 0 改动）；体积相同、字节不同（PE 头 `TimeDateStamp` / `CheckSum` 差异），本机构建不可字节复现，哈希仅作记录、不用于跨版本相等性比对。链接阶段 `corrupt .drectve at end of def file` 为 mingw 基线噪声，非本轮引入。
 - `git diff --numstat`：`Cargo.toml` 1/1、`CHANGELOG.md` 新增、`tools/` 三个新文件；`src/` 0/0。
 
 ### 本轮没做什么 / 没验证什么
