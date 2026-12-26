@@ -32,7 +32,7 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.12</p>
+        <p class="version-badge">v1.0.13</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
           单个约 <span class="num">352 KiB</span>（Release 实测 352.5 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
@@ -202,6 +202,20 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.13</span>
+            <span class="release-date">2026-12-27</span>
+          </div>
+          <ul>
+            <li>先纠个前提：这个程序<b>一直有</b> DPI 感知（v1.0.0 起就动态解析 <span class="mono">SetProcessDpiAwarenessContext</span> 并回退 <span class="mono">SetProcessDPIAware</span>），界面几何也一直按缩放比例算。真正的缺口在<b>逐显示器</b>这一层。</li>
+            <li>切屏/改缩放时会算错：原实现在 <span class="mono">WM_DPICHANGED</span> 里回头调 <span class="mono">system_scale()</span>，而它读的是<b>主显示器</b> DPI。现在改用消息自带的新 DPI（<span class="mono">wParam</span> 低 16 位），同缩放屏之间拖动察觉不到、混合缩放才暴露的那种错，这次修掉了。</li>
+            <li>启动时按窗口所在显示器纠偏一次：动态解析 <span class="mono">GetDpiForWindow</span>（Win10 1607+，拿不到就跳过），修掉「配置文件把窗口恢复到另一台不同缩放显示器、启动却按主显示器 DPI 渲染」。</li>
+            <li><b>不会</b>在换屏时按系统建议矩形重新摆位——那属于多屏定位/拖拽（冻结项），所以跨屏拖动后窗口可能部分越界，这是明确取舍。</li>
+            <li>单显示器、不改缩放的机器：完全无变化。Win7/8 两个 API 都动态解析，不存在加载期失败。</li>
+            <li>单文件体积 361,472 字节（353.0 KiB），比上一版多 512 字节。<b>Windows 真机未验证</b>——换屏后新 DPI 是否被正确采纳、重建后绘制是否正常都没在真机看，「高分屏已适配」这句话本版不成立。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.12</span>
