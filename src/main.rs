@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 #![allow(non_snake_case)]
 
+mod dpi;
 mod metrics;
 mod netwrap;
 mod ui;
@@ -528,7 +529,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) 
         }
         WM_DPICHANGED => {
             let a = app();
-            let scale = system_scale();
+            // wParam 低 16 位 = 新 X DPI、高 16 位 = 新 Y DPI，取低 16 位。
+            // lParam 是系统建议的新窗口矩形，属多屏定位范畴（本轮冻结），不读不改。
+            let nd = (w & 0xFFFF) as u32;
+            let scale = if nd == 0 { system_scale() } else { crate::dpi::dpi_scale(nd) };
             if (scale - a.render.scale).abs() > 0.01 {
                 if let Some(r) = Render::new(scale) {
                     a.render = r;
@@ -589,6 +593,36 @@ fn enable_dpi_awareness() {
             }
         }
         SetProcessDPIAware();
+    }
+}
+
+/// 启动时按窗口实际所在显示器的 DPI 纠偏一次。
+///
+/// `GetDpiForWindow` 最低 Win10 1607，动态从 user32 解析：拿不到函数、返回 0 或折算后
+/// 与现有 scale 差 ≤ 0.01 时，保留传入的 render 原样返回。这里只重建绘图资源，
+/// 不做任何 SetWindowPos 定位调整（多屏定位是冻结项）。
+unsafe fn correct_render_dpi(hwnd: HWND, render: Render) -> Render {
+    let lib = LoadLibraryW(wide("user32.dll").as_ptr());
+    if lib.is_null() {
+        return render;
+    }
+    let p = GetProcAddress(lib, b"GetDpiForWindow\0".as_ptr());
+    if p.is_null() {
+        return render;
+    }
+    type GetDpi = unsafe extern "system" fn(HWND) -> u32;
+    let f: GetDpi = std::mem::transmute_copy(&p);
+    let dpi = f(hwnd);
+    if dpi == 0 {
+        return render;
+    }
+    let scale = crate::dpi::dpi_scale(dpi);
+    if (scale - render.scale).abs() <= 0.01 {
+        return render;
+    }
+    match Render::new(scale) {
+        Some(r) => r,
+        None => render,
     }
 }
 
@@ -683,6 +717,9 @@ fn main() {
             MessageBoxW(NULL as HWND, t.as_ptr(), c.as_ptr(), MB_OK);
             return;
         }
+        // 窗口创建成功后、首次 redraw 前，按所在显示器 DPI 纠偏一次（配置文件把窗口
+        // 恢复到另一台不同缩放比例的显示器时，system_scale() 取的主显示器 DPI 可能偏）。
+        let render = correct_render_dpi(hwnd, render);
 
         let icon = LoadIconW(NULL as HINSTANCE, IDI_APPLICATION as *const WCHAR);
         if icon.is_null() {
