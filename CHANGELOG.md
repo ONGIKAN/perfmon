@@ -2,26 +2,26 @@
 
 ## v1.0.13 — 2026-12-27
 
-> **先纠一个前提**：这个仓库**不是「没有 DPI 感知、高分屏被系统位图拉伸」的状态。** `enable_dpi_awareness()`（`main.rs:578`）自 v1.0.0 起就在运行：优先动态解析 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，拿不到再回退 `SetProcessDPIAware`；UI 几何也一直按 `scale` 缩放（`ui.rs:189/190` 的 `360.0*scale` / `1000.0*scale`，`px(v)` 全部乘 scale）。真正的缺口在**逐显示器**这一层。
+> **先纠一个前提**：这个仓库**不是「没有 DPI 感知、高分屏被系统位图拉伸」的状态。** `enable_dpi_awareness()`（`main.rs:582`）自 v1.0.0 起就在运行：优先动态解析 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，拿不到再回退 `SetProcessDPIAware`；UI 几何也一直按 `scale` 缩放（`ui.rs:189/190` 的 `360.0*scale` / `1000.0*scale`，`px(v)` 全部乘 scale）。真正的缺口在**逐显示器**这一层。
 
 ### 修复
-- **`WM_DPICHANGED` 改用消息自带的新 DPI，不再回头读主显示器。** 原实现（`main.rs:529-540`）在这个分支里调 `system_scale()`，而 `system_scale()` 取的是 `GetDC(NULL)` + `GetDeviceCaps(LOGPIXELSY)`，那是**主显示器 / 系统 DPI**。Per-Monitor V2 下窗口被拖到另一台不同缩放的显示器时，该消息的 `wParam` 低 16 位才是新 DPI，原实现会算错（同缩放的显示器之间拖动察觉不到，混合缩放才暴露）。现在取 `(w & 0xFFFF)`；为 0 时回退 `system_scale()`。
+- **`WM_DPICHANGED` 改用消息自带的新 DPI，不再回头读主显示器。** 原实现（`main.rs:529-540`）在这个分支里调 `system_scale()`，而 `system_scale()` 取的是 `GetDC(NULL)` + `GetDeviceCaps(LOGPIXELSX)`，那是**主显示器 / 系统 DPI**。Per-Monitor V2 下窗口被拖到另一台不同缩放的显示器时，该消息的 `wParam` 低 16 位才是新 DPI，原实现会算错（同缩放的显示器之间拖动察觉不到，混合缩放才暴露）。现在取 `(w & 0xFFFF)`；为 0 时回退 `system_scale()`。
 - **`lParam` 仍然不读。** 它是系统建议的新窗口矩形，改它就是改多屏定位/拖拽（冻结项）。所以本版**不会**在换屏时按系统建议重新摆位，只纠正渲染缩放 —— 这一点是明确的取舍，不是遗漏。
-- **启动时按窗口所在显示器纠偏一次。** 新增 `correct_render_dpi()`（`main.rs:599-631`）：`CreateWindowExW` 成功后、首次 `redraw()` 前，动态解析 `GetDpiForWindow`（user32，Win10 1607+，`GetProcAddress` 拿，拿不到就跳过）读窗口真实 DPI，与当前 `render.scale` 差 > 0.01 才重建。覆盖的场景是「配置文件把窗口恢复到另一台不同缩放的显示器」——启动时 `system_scale()` 读的是主显示器，这种情况下会偏。
+- **启动时按窗口所在显示器纠偏一次。** 新增 `correct_render_dpi()`（`main.rs:604-628`）：`CreateWindowExW` 成功后、首次 `redraw()` 前，动态解析 `GetDpiForWindow`（user32，Win10 1607+，`GetProcAddress` 拿，拿不到就跳过）读窗口真实 DPI，与当前 `render.scale` 差 > 0.01 才重建。覆盖的场景是「配置文件把窗口恢复到另一台不同缩放的显示器」——启动时 `system_scale()` 读的是主显示器，这种情况下会偏。
 - **新增纯函数 `src/dpi.rs`**：`dpi_scale(dpi: u32) -> f32 = clamp(dpi/96, 0.75, 3.0)`，与 `system_scale()` 的夹取口径一致。`dpi == 0` 表示未知，调用方回退，函数本身返回下限 0.75（文档注释里写死这点，避免被当有效值用）。
 
 ### 行为变化边界
-- **单显示器、不改缩放：完全无变化。** 启动时 `GetDpiForWindow` 与 `system_scale()` 得同一数值，`correct_render_dpi` 直接返回原 `render`，不重建。
+- **单显示器、不改缩放：预期无变化。** 依据是代码推演——同一显示器上 `GetDpiForWindow` 与 `system_scale()`（`GetDpiForDesktop`/`GetDeviceCaps` 路径）应返回同一 DPI，差值 ≤ 0.01 时不重建。**这条是推演，不是真机观测**；两个 API 在 125%/150% 这类非整数缩放下是否严格同值，未在 Windows 上核过。
 - **改缩放 / 跨不同缩放显示器拖动：** 渲染缩放改用新显示器 DPI（原来会用主显示器 DPI，可能差一档）。窗口宽度随 `Render::new(scale)` 的 `360*scale` 重建，`present()` 的 `last_h` 从 0 起算，会 `SetWindowPos(..., self.w, used_h, SWP_NOMOVE)` 把宽度调整到新值；**左上角位置不动**。
 - **老系统（Win7/8）：** `GetDpiForWindow` 与 `SetProcessDpiAwarenessContext` 都经 `GetProcAddress` 动态解析，拿不到就走 `SetProcessDPIAware` / 跳过纠偏，不存在加载期 unresolved symbol。本仓没有新增任何静态 `#[link]` 声明。
-- **1–4 px 的线宽/条宽与初始定位边距不随 scale 变**，高 DPI 下它们仍是 1–4 物理像素（视觉上略细）。这是本轮**已知且未改**的细节。
+- **固定像素的只有 1 px 网格线与部分描边**：它们不乘 scale，高 DPI 下仍是 1 物理像素（视觉上偏细）；其余小条宽/内边距走 `px()` 会随 scale 变。初始定位边距 `default_position()` 的 `-12 / +12` 也是固定像素。这是本轮**已知且未改**的细节。
 
 ### 验证
 - `bash tools/dpi_checks/run.sh` → 退出码 **0**，`ALL DPI CHECKS PASSED`；断言：`96→1.0`、`120→1.25`、`144→1.5`、`192→2.0`、`288→3.0`、`72→0.75`（下限）、`960→3.0`（上限）、`0→0.75`（未知哨兵）。
 - `bash tools/netwrap_checks/run.sh` → 退出码 **0**，E1–E10 未受影响。
 - `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，warning **0**（过程中修掉一条 `unused_unsafe`）。
 - `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。产物 **361,472 字节**（比 v1.0.12 的 360,960 多 512 字节，本轮确有新代码），sha256 `1455a032dd95dd7fb76de8ed98410c11d6cc1a0d9ebf04c3cce2d8fe619e514d`。`corrupt .drectve at end of def file` 仍为 mingw 基线噪声。本机构建不可字节复现，哈希仅记录。
-- `git diff --numstat`：`src/main.rs` 38+/1−；新增 `src/dpi.rs`（10 行）、`tools/dpi_checks/`（三个文件）。
+- `git diff --numstat`（发布提交实测）：`src/main.rs` 38+/1−、`src/dpi.rs` 10+/0、`tools/dpi_checks/README.md` 19+/0、`dpi_checks.rs` 39+/0、`run.sh` 20+/0、`Cargo.toml` 1/1、`Cargo.lock` 1/1、`CHANGELOG.md` 31+/1−（1 行删除是本轮新增段内的同一行改写）、`README.md` 2/2（体积串同步 361,472 字节）。
 
 ### 没做什么 / 没验证什么
 - **Windows 真机零验证**：`WM_DPICHANGED` 是否真的投递、跨屏拖动后新 DPI 是否被正确采纳、`GetDpiForWindow` 在 Win10 1607 以下是否按预期跳过、重建后窗口尺寸与绘制是否正常 —— 全部未观察。**所以「高分屏已适配」这句话本版不成立，只能说「缩放来源从主显示器改成了窗口所在显示器」。**
