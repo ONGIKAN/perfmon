@@ -36,7 +36,8 @@
 - `bash tools/dpi_checks/run.sh` → 退出码 **0**，`ALL DPI CHECKS PASSED`（8 档 `dpi_scale` + R1–R9）。
 - `bash tools/netwrap_checks/run.sh` → 退出码 **0**，`ALL NETWRAP CHECKS PASSED`（E1–E10 回归未破）。
 - `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，0 warning。
-- `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。产物 **361,472 字节**，sha256 `1c3554572f898b367486a6b45e706e6e8e8440a51d7d7a5235e39c909ad5a74b`。
+- `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。产物 **361,472 字节**，sha256 `de9564190cdbe5362701623167e31add0fd8ba51394d203aea0bdc65459698a8`。
+  - 哈希说明：本机构建不可字节复现，同一份源码在 `touch` 后重编一次会得到不同 sha256（PE 头 `TimeDateStamp`/`CheckSum` 差异），本次连编两次分别得到 `1c355457…` 与 `de956419…`；**发布资产与远端下载校验以本条为准（`de9564190cdb…`）**。
   - **注意体积与 v1.0.13 相同（都是 361,472）**，但 `.text` 从 `0x46708` 长到 `0x46748`（**+64 字节**）；文件级按 512 对齐，64 字节增量被填充吸收，所以文件大小没变、内容不同（sha256 与 v1.0.13 的 `1455a032…` 不同）。这一点是核过的，不是猜的。
 - `corrupt .drectve at end of def file` 仍为 mingw 基线链接器噪声，非本轮引入；本机构建不可字节复现，哈希仅记录。
 - crate 内无 `#[cfg(test)]`，**未跑 `cargo test`，不声称单测通过**。
