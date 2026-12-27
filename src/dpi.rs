@@ -8,3 +8,20 @@
 pub fn dpi_scale(dpi: u32) -> f32 {
     (dpi as f32 / 96.0).clamp(0.75, 3.0)
 }
+
+/// 把 `WM_DPICHANGED` 建议矩形（`left/top/right/bottom`，均为 i32）折算成摆位要的
+/// `(x, y, w, h)`。这是 `lParam` 解引用出的 `RECT` 字段，不是 16 位打包坐标，无需符号扩展。
+/// 退化矩形（宽或高 ≤ 0）返回 `None`，调用方保留现有几何不动。
+pub fn suggested_rect(
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+) -> Option<(i32, i32, i32, i32)> {
+    let w = right - left;
+    let h = bottom - top;
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    Some((left, top, w, h))
+}

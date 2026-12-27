@@ -1,5 +1,54 @@
 # Changelog
 
+## v1.0.14 — 2026-12-28
+
+> **未验证说明**：本轮所有验证都在 Linux host 完成（harness + clippy + 交叉编译）。**没有在 Windows 真机多屏高 DPI 环境验证**：`WM_DPICHANGED` 是否真的在跨屏拖动时投递、`lParam` 建议矩形的实际取值、采纳位置后分层窗口与内容的贴合度、`x/y` 回写后的 ini 恢复与拖拽偏移，全部没在真机看过。策略选择（只采纳位置、不采纳建议尺寸）也是按代码推理定的，没有真机对比。
+
+### 先纠一个前提（你给的方向里有一处不成立）
+
+这轮的需求描述是「从 `lParam` 解析 `RECT`：`LOWORD(lParam)` 是 left、`HIWORD(lParam)` 是 top，right/bottom 分别在高 16 位，拆的时候要用有符号 16 位扩展」。**这条对 `WM_DPICHANGED` 不成立**：
+
+- 微软文档对 `WM_DPICHANGED` 的 `lParam` 定义是 **pointer to a `RECT` structure**，官方示例就是 `RECT* const prcNewWindow = (RECT*)lParam;`（https://learn.microsoft.com/en-us/windows/win32/hidpi/wm-dpichanged）。
+- `RECT`（`winapi.rs:170-175`）四个字段都是 `LONG`（i32），**没有 16 位打包**，因此也不存在「坐标跨 ±32767 只能近似」这个限制——那是打包型矩形才会有的问题，本消息不涉及。
+- 所以实现里没有 `as i16 as i32` 扩展：按 i32 原样读。
+
+真正成立的前提是 `wParam`：低 16 位是新 X DPI、高 16 位是新 Y DPI（v1.0.13 已经在取 `w & 0xFFFF`）。
+
+### 改了什么
+
+1. **新增纯函数 `src/dpi.rs::suggested_rect(left, top, right, bottom) -> Option<(x, y, w, h)>`**：把建议矩形折算成 `SetWindowPos` 要的 x/y/w/h；宽或高 ≤ 0 返回 `None`（退化矩形，调用方保持现有几何不动）。
+2. **`WM_DPICHANGED` 采纳系统建议位置**（`src/main.rs:530-553`）：保留 v1.0.13 的 scale 纠偏，之后读 `lParam` 指向的 `RECT`（**先判空指针**），过 `suggested_rect`，`Some` 时调既有 `move_to(x, y)` 摆位——`move_to` 内部已经是 `SetWindowPos(..., SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)`，同时回写 `App.x/App.y`，所以退出时的 ini 落盘与后续拖拽偏移拿到的都是新坐标，不会读到旧值。
+3. **`tools/dpi_checks/` 扩 R1–R9 九条断言**：常规矩形、负坐标、宽 0、高 0、right<left、bottom<top、极端 i32 负值、越过 32767 的坐标。既有 8 档 `dpi_scale` 断言一行未动。
+
+**只采纳位置、不采纳建议宽高**，理由：本仓窗口高度是动态 `used_h`（内容多高画多高，`ui.rs:850/:917-927`），系统建议高度按它自己的尺寸模型给，直接套可能裁掉底部内容或留空条；宽度 `self.w` 已按新 scale 重算（`ui.rs:189`）。这条是**有意的取舍**，不是漏做。
+
+### 与 `correct_render_dpi()` 会不会打架
+
+不会，时序上不重叠（读码确认，非假设）：`correct_render_dpi` 在 `CreateWindowExW` 之后、消息循环之前只跑一次（调用点 `main.rs:722`），函数体内**不做任何 SetWindowPos**；`WM_DPICHANGED` 只可能在消息循环（`:754-762`）内触发。裁决规则：启动期以 `correct_render_dpi` 为准，运行期 DPI 变化以 `WM_DPICHANGED` 分支为准，后者不回写启动期路径。
+
+### 行为变化边界
+
+- **不变**：单显示器且 DPI 未变的日常帧；启动期位置；`present()` 的 `SWP_NOMOVE` 尺寸策略（`ui.rs:917-927` 未动）；菜单、托盘、会话累计、网络差值口径；拖拽逻辑（`main.rs:460-494` 仍冻结）。
+- **变了**：窗口跨到不同缩放显示器、或所在显示器 DPI 被系统调整时，窗口按系统建议的左上位置摆位（v1.0.13 是不读 `lParam`、保持原像素坐标）。
+
+### 验证（均为本轮实跑）
+
+- `bash tools/dpi_checks/run.sh` → 退出码 **0**，`ALL DPI CHECKS PASSED`（8 档 `dpi_scale` + R1–R9）。
+- `bash tools/netwrap_checks/run.sh` → 退出码 **0**，`ALL NETWRAP CHECKS PASSED`（E1–E10 回归未破）。
+- `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，0 warning。
+- `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。产物 **361,472 字节**，sha256 `1c3554572f898b367486a6b45e706e6e8e8440a51d7d7a5235e39c909ad5a74b`。
+  - **注意体积与 v1.0.13 相同（都是 361,472）**，但 `.text` 从 `0x46708` 长到 `0x46748`（**+64 字节**）；文件级按 512 对齐，64 字节增量被填充吸收，所以文件大小没变、内容不同（sha256 与 v1.0.13 的 `1455a032…` 不同）。这一点是核过的，不是猜的。
+- `corrupt .drectve at end of def file` 仍为 mingw 基线链接器噪声，非本轮引入；本机构建不可字节复现，哈希仅记录。
+- crate 内无 `#[cfg(test)]`，**未跑 `cargo test`，不声称单测通过**。
+- `git diff --numstat`（发布提交实测）：`src/dpi.rs` 17+/0、`src/main.rs` 10+/1、`tools/dpi_checks/dpi_checks.rs` 51+/0、`Cargo.toml` 1/1、`Cargo.lock` 1/1。
+
+### 本轮没验证什么 / 没做什么
+
+- **真机零验证**：消息投递、建议矩形实值、跨屏采纳、分层窗口贴合、`x/y` 回写后的拖拽与 ini 恢复，全部未在 Windows 上跑过。**「多屏 / 高 DPI 已适配」这句话本版不成立。**
+- 建议矩形的宽高未采纳，因此「系统建议尺寸是否更适合本仓」未评估。
+- 多屏手动定位（D5 其余部分）与拖拽跟手仍冻结。
+- `dwSpeed` 误钳的降级处理（本轮备选 B）未做：放开 1 MiB 下限会重开 E9 守着的虚高跳变路径，且网络卡异常没有现成诊断出口，判断为风险大于收益。
+
 ## v1.0.13 — 2026-12-27
 
 > **先纠一个前提**：这个仓库**不是「没有 DPI 感知、高分屏被系统位图拉伸」的状态。** `enable_dpi_awareness()`（`main.rs:582`）自 v1.0.0 起就在运行：优先动态解析 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，拿不到再回退 `SetProcessDPIAware`；UI 几何也一直按 `scale` 缩放（`ui.rs:189/190` 的 `360.0*scale` / `1000.0*scale`，`px(v)` 全部乘 scale）。真正的缺口在**逐显示器**这一层。

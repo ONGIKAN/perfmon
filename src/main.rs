@@ -530,13 +530,22 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: UINT, w: WPARAM, l: LPARAM) 
         WM_DPICHANGED => {
             let a = app();
             // wParam 低 16 位 = 新 X DPI、高 16 位 = 新 Y DPI，取低 16 位。
-            // lParam 是系统建议的新窗口矩形，属多屏定位范畴（本轮冻结），不读不改。
             let nd = (w & 0xFFFF) as u32;
             let scale = if nd == 0 { system_scale() } else { crate::dpi::dpi_scale(nd) };
             if (scale - a.render.scale).abs() > 0.01 {
                 if let Some(r) = Render::new(scale) {
                     a.render = r;
                     a.redraw();
+                }
+            }
+            // lParam 是 RECT*（不是打包坐标）：只采纳系统建议的位置；建议宽高自留——本仓高度是
+            // 动态 used_h，套系统建议高度会裁内容。move_to 走 SWP_NOSIZE 摆位并同步回写 x/y。
+            if l != 0 {
+                let r = l as *const RECT;
+                if let Some((x, y, _, _)) =
+                    crate::dpi::suggested_rect((*r).left, (*r).top, (*r).right, (*r).bottom)
+                {
+                    a.move_to(x, y);
                 }
             }
             0

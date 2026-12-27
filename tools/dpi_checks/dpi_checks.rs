@@ -35,5 +35,56 @@ fn main() {
     assert_eq!(dpi_scale(0), 0.75);
     println!("dpi_scale(0) = 0.75 (0 是未知哨兵，由调用方回退，函数本身返回 0.75)");
 
+    // R1 常规正坐标：(left, top, right, bottom) -> (x, y, w, h)
+    assert_eq!(
+        suggested_rect(100, 50, 460, 300),
+        Some((100, 50, 360, 250))
+    );
+    println!("R1 regular rect: {:?}", suggested_rect(100, 50, 460, 300));
+
+    // R2 负坐标按 i32 原样保留，不做 16 位扩展
+    assert_eq!(
+        suggested_rect(-200, -100, 160, 200),
+        Some((-200, -100, 360, 300))
+    );
+    println!("R2 negative coords: {:?}", suggested_rect(-200, -100, 160, 200));
+
+    // R3 right == left，宽 0 → None
+    assert_eq!(suggested_rect(100, 50, 100, 300), None);
+    println!("R3 zero width: None");
+
+    // R4 bottom == top，高 0 → None
+    assert_eq!(suggested_rect(100, 50, 460, 50), None);
+    println!("R4 zero height: None");
+
+    // R5 right < left → None
+    assert_eq!(suggested_rect(460, 50, 100, 300), None);
+    println!("R5 reversed width: None");
+
+    // R6 bottom < top → None
+    assert_eq!(suggested_rect(100, 300, 460, 50), None);
+    println!("R6 reversed height: None");
+
+    // R7 高 0 退化 → None
+    assert_eq!(suggested_rect(0, 0, 100, 0), None);
+    println!("R7 degenerate height: None");
+
+    // R8 i32 极端负坐标不截断
+    assert_eq!(
+        suggested_rect(-2_000_000_000, -2_000_000_000, -1_999_999_000, -1_999_999_000),
+        Some((-2_000_000_000, -2_000_000_000, 1000, 1000))
+    );
+    println!(
+        "R8 extreme negative: {:?}",
+        suggested_rect(-2_000_000_000, -2_000_000_000, -1_999_999_000, -1_999_999_000)
+    );
+
+    // R9 越过 ±32767 边界仍合法（RECT 字段为 i32，无 16 位限制）
+    assert_eq!(
+        suggested_rect(32767, 32767, 65535, 65535),
+        Some((32767, 32767, 32768, 32768))
+    );
+    println!("R9 beyond 32767: {:?}", suggested_rect(32767, 32767, 65535, 65535));
+
     println!("ALL DPI CHECKS PASSED");
 }
