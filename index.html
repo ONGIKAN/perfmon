@@ -32,7 +32,7 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.13</p>
+        <p class="version-badge">v1.0.14</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
           单个约 <span class="num">353 KiB</span>（Release 实测 353.0 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
@@ -202,6 +202,19 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.14</span>
+            <span class="release-date">2026-12-28</span>
+          </div>
+          <ul>
+            <li>上一版只修了「新 DPI 取哪个」；<span class="mono">WM_DPICHANGED</span> 里系统给的<b>建议矩形</b>（<span class="mono">lParam</span>）一直没读，所以窗口跨屏时不跟系统建议走。这一版把它补上：读 <span class="mono">lParam</span> 指向的 <span class="mono">RECT</span>，按建议的左上位置重新摆位。</li>
+            <li>顺便纠正一个常见误解：<span class="mono">WM_DPICHANGED</span> 的 <span class="mono">lParam</span> <b>不是</b> 16 位打包坐标，而是 <span class="mono">RECT*</span> 指针，四个字段都是 32 位整数，不存在 ±32767 截断。打包的是 <span class="mono">wParam</span>（低 16 位 X DPI、高 16 位 Y DPI）。</li>
+            <li><b>只采纳位置，不采纳建议宽高</b>：本程序窗口高度随内容自适应，套系统建议高度可能裁掉底部内容，所以尺寸仍由自己算。这是有意取舍。</li>
+            <li>摆位复用既有的拖拽移动函数，坐标同步回写，退出时写入配置的位置不会停在上一个屏幕。</li>
+            <li>单文件体积 361,472 字节（353.0 KiB），与上一版文件大小相同——代码段实际增长了 64 字节，被文件对齐填充吸收。<b>未在真机多屏高 DPI 环境验证</b>：「多屏已适配」这句话本版不成立。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.13</span>
