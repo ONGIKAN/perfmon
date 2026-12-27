@@ -18,8 +18,10 @@ pub fn suggested_rect(
     right: i32,
     bottom: i32,
 ) -> Option<(i32, i32, i32, i32)> {
-    let w = right - left;
-    let h = bottom - top;
+    // checked_sub：i32 极值组合下普通减法会回绕（本仓 release 关 overflow-checks），
+    // 回绕值恰好为负时虽也能被下面的 w <= 0 拦住，但语义上应显式判溢出。
+    let w = right.checked_sub(left)?;
+    let h = bottom.checked_sub(top)?;
     if w <= 0 || h <= 0 {
         return None;
     }

@@ -16,9 +16,9 @@
 
 ### 改了什么
 
-1. **新增纯函数 `src/dpi.rs::suggested_rect(left, top, right, bottom) -> Option<(x, y, w, h)>`**：把建议矩形折算成 `SetWindowPos` 要的 x/y/w/h；宽或高 ≤ 0 返回 `None`（退化矩形，调用方保持现有几何不动）。
+1. **新增纯函数 `src/dpi.rs::suggested_rect(left, top, right, bottom) -> Option<(x, y, w, h)>`**：把建议矩形折算成 `SetWindowPos` 要的 x/y/w/h；宽或高 ≤ 0 返回 `None`（退化矩形，调用方保持现有几何不动）。宽高用 `checked_sub` 计算：i32 极值组合下普通减法在 `overflow-checks=false` 的 release 构建里会回绕，虽然回绕值必为负、仍会被 `w <= 0` 拦住，但语义上应当显式判溢出。
 2. **`WM_DPICHANGED` 采纳系统建议位置**（`src/main.rs:530-553`）：保留 v1.0.13 的 scale 纠偏，之后读 `lParam` 指向的 `RECT`（**先判空指针**），过 `suggested_rect`，`Some` 时调既有 `move_to(x, y)` 摆位——`move_to` 内部已经是 `SetWindowPos(..., SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)`，同时回写 `App.x/App.y`，所以退出时的 ini 落盘与后续拖拽偏移拿到的都是新坐标，不会读到旧值。
-3. **`tools/dpi_checks/` 扩 R1–R9 九条断言**：常规矩形、负坐标、宽 0、高 0、right<left、bottom<top、极端 i32 负值、越过 32767 的坐标。既有 8 档 `dpi_scale` 断言一行未动。
+3. **`tools/dpi_checks/` 扩 R1–R11 十一条断言**：常规矩形、负坐标、宽 0、高 0、right<left、bottom<top、极端 i32 负值、越过 32767 的坐标、以及宽/高方向的 i32 极值溢出（R10/R11 → `None`）。既有 8 档 `dpi_scale` 断言一行未动。
 
 **只采纳位置、不采纳建议宽高**，理由：本仓窗口高度是动态 `used_h`（内容多高画多高，`ui.rs:850/:917-927`），系统建议高度按它自己的尺寸模型给，直接套可能裁掉底部内容或留空条；宽度 `self.w` 已按新 scale 重算（`ui.rs:189`）。这条是**有意的取舍**，不是漏做。
 
@@ -33,12 +33,12 @@
 
 ### 验证（均为本轮实跑）
 
-- `bash tools/dpi_checks/run.sh` → 退出码 **0**，`ALL DPI CHECKS PASSED`（8 档 `dpi_scale` + R1–R9）。
+- `bash tools/dpi_checks/run.sh` → 退出码 **0**，`ALL DPI CHECKS PASSED`（8 档 `dpi_scale` + R1–R11）。
 - `bash tools/netwrap_checks/run.sh` → 退出码 **0**，`ALL NETWRAP CHECKS PASSED`（E1–E10 回归未破）。
 - `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，0 warning。
-- `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。产物 **361,472 字节**，sha256 `de9564190cdbe5362701623167e31add0fd8ba51394d203aea0bdc65459698a8`。
-  - 哈希说明：本机构建不可字节复现，同一份源码在 `touch` 后重编一次会得到不同 sha256（PE 头 `TimeDateStamp`/`CheckSum` 差异），本次连编两次分别得到 `1c355457…` 与 `de956419…`；**发布资产与远端下载校验以本条为准（`de9564190cdb…`）**。
-  - **注意体积与 v1.0.13 相同（都是 361,472）**，但 `.text` 从 `0x46708` 长到 `0x46748`（**+64 字节**）；文件级按 512 对齐，64 字节增量被填充吸收，所以文件大小没变、内容不同（sha256 与 v1.0.13 的 `1455a032…` 不同）。这一点是核过的，不是猜的。
+- `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。产物 **361,472 字节**，sha256 `417618d70f599d5dbb6e178d392caa02cddc4a2ae4624c2ada429166e66173ed`。
+  - 哈希说明：本机构建不可字节复现，同一份源码每次重编 sha256 都不同（PE 头 `TimeDateStamp`/`CheckSum` 差异）。本轮先后出现过 `1c355457…`、`de956419…`、`417618d7…`；**发布资产已替换为最终构建，远端下载校验以 `417618d7…` 为准**。`v1.0.14` tag 所在提交（`44749fe`）里的本行写的是当时的 `1c355457…`，随后由 `38d33b6`/本轮提交订正——tag 不重打，按「tag 推出不改、订正走新 commit」处理。
+  - **注意体积与 v1.0.13 相同（都是 361,472）**。节级核对（拿 v1.0.13 Release 资产对比，`objdump -h`）：`.text` `0x46708 → 0x46748`（**+64 字节**）、`.xdata` `0x3098 → 0x309c`（**+4 字节**），合计 +68 字节；文件级 512 对齐把增量吸收，所以文件大小不变、内容不同（sha256 与 v1.0.13 的 `1455a032…` 不同）。这一点是核过的，不是猜的。
 - `corrupt .drectve at end of def file` 仍为 mingw 基线链接器噪声，非本轮引入；本机构建不可字节复现，哈希仅记录。
 - crate 内无 `#[cfg(test)]`，**未跑 `cargo test`，不声称单测通过**。
 - `git diff --numstat`（发布提交实测）：`src/dpi.rs` 17+/0、`src/main.rs` 10+/1、`tools/dpi_checks/dpi_checks.rs` 51+/0、`Cargo.toml` 1/1、`Cargo.lock` 1/1。

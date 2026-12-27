@@ -86,5 +86,13 @@ fn main() {
     );
     println!("R9 beyond 32767: {:?}", suggested_rect(32767, 32767, 65535, 65535));
 
+    // R10 i32 极值相减溢出 → checked_sub 返回 None（不依赖回绕后恰好为负）
+    assert_eq!(suggested_rect(i32::MIN, 0, i32::MAX, 10), None);
+    println!("R10 overflow width: None");
+
+    // R11 高度方向溢出同样为 None
+    assert_eq!(suggested_rect(0, i32::MIN, 10, i32::MAX), None);
+    println!("R11 overflow height: None");
+
     println!("ALL DPI CHECKS PASSED");
 }
