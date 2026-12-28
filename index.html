@@ -32,10 +32,10 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.14</p>
+        <p class="version-badge">v1.0.15</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
-          单个约 <span class="num">353 KiB</span>（Release 实测 353.0 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
+          单个约 <span class="num">355 KiB</span>（Release 实测 355.0 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
           双击运行，无需安装。
         </p>
         <ul class="hero-meta" aria-label="核心特性">
@@ -202,6 +202,20 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.15</span>
+            <span class="release-date">2026-12-29</span>
+          </div>
+          <ul>
+            <li>新增一个<b>只读的灰色子菜单「诊断信息」</b>（挂在「关于 / 操作说明」之后，五条灰项不可点）：版本、构建（架构 · 系统）、进程 DPI 感知、窗口所在显示器 DPI 与缩放比、当前刷新间隔。这个工具以前出问题只能靠猜。</li>
+            <li><b>版本走编译期常量</b>（<span class="mono">env!("CARGO_PKG_VERSION")</span>），不是写死的字符串；<b>没有显示完整构建三元组</b>——Cargo 的 <span class="mono">TARGET</span> 只注入给 build script，本仓没有 <span class="mono">build.rs</span>，所以退回 <span class="mono">std::env::consts</span> 的架构/系统，并在界面文案里如实标注「非完整三元组」。</li>
+            <li>DPI 感知用动态解析的 <span class="mono">shcore.GetProcessDpiAwareness(GetCurrentProcess(), &amp;v)</span>（0 未感知 / 1 系统感知 / 2 每显示器感知）；<b>不写 "Per-Monitor V2"</b>——枚举 2 在 API 层无法区分 V1 / V2，写 V2 就是编。显示器 DPI 复用 <span class="mono">GetDpiForWindow</span> 套既有缩放折算，查不到一律显示「不可用」，不猜默认值。</li>
+            <li><b>间隔只显示值、不显示来源</b>：源码里 <span class="mono">ViewOptions</span> 没有来源字段，要看出来源就得改配置加载链路并新增状态，本轮不碰。</li>
+            <li>新增 <span class="mono">src/diagnose.rs</span> 纯格式化函数 + <span class="mono">tools/diag_checks</span>（12 条断言，含「不可用」「未知」分支）；<span class="mono">dpi_checks</span> / <span class="mono">netwrap_checks</span> 回归均退出 0，clippy 0 warning。采样、绘制、<span class="mono">present()</span>、DPI 行为<b>零改动</b>。</li>
+            <li>单文件体积 363,520 字节（355.0 KiB），比上一版 +2,048；<span class="mono">.text</span> +1,568、<span class="mono">.rdata</span> +352（新增中文文案），<span class="mono">.data</span>/<span class="mono">.xdata</span> 未变。<b>Windows 真机未验证</b>：子菜单能否正常弹出、灰项文本是否被系统菜单裁掉都没看过。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.14</span>
