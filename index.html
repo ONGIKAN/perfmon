@@ -212,7 +212,8 @@
             <li><b>版本走编译期常量</b>（<span class="mono">env!("CARGO_PKG_VERSION")</span>），不是写死的字符串；<b>没有显示完整构建三元组</b>——Cargo 的 <span class="mono">TARGET</span> 只注入给 build script，本仓没有 <span class="mono">build.rs</span>，所以退回 <span class="mono">std::env::consts</span> 的架构/系统，并在界面文案里如实标注「非完整三元组」。</li>
             <li>DPI 感知用动态解析的 <span class="mono">shcore.GetProcessDpiAwareness(GetCurrentProcess(), &amp;v)</span>（0 未感知 / 1 系统感知 / 2 每显示器感知）；<b>不写 "Per-Monitor V2"</b>——枚举 2 在 API 层无法区分 V1 / V2，写 V2 就是编。显示器 DPI 复用 <span class="mono">GetDpiForWindow</span> 套既有缩放折算，查不到一律显示「不可用」，不猜默认值。</li>
             <li><b>间隔只显示值、不显示来源</b>：源码里 <span class="mono">ViewOptions</span> 没有来源字段，要看出来源就得改配置加载链路并新增状态，本轮不碰。</li>
-            <li>新增 <span class="mono">src/diagnose.rs</span> 纯格式化函数 + <span class="mono">tools/diag_checks</span>（12 条断言，含「不可用」「未知」分支）；<span class="mono">dpi_checks</span> / <span class="mono">netwrap_checks</span> 回归均退出 0，clippy 0 warning。采样、绘制、<span class="mono">present()</span>、DPI 行为<b>零改动</b>。</li>
+            <li>新增 <span class="mono">src/diagnose.rs</span> 纯格式化函数 + <span class="mono">tools/diag_checks</span>（19 条断言，含「不可用」「未知」分支）；<span class="mono">dpi_checks</span> / <span class="mono">netwrap_checks</span> 回归均退出 0，clippy 0 warning。采样、绘制、<span class="mono">present()</span>、DPI 行为<b>零改动</b>。</li>
+            <li><b>发布后自查订正</b>：本条下方原来把新增行数写成 72 行、断言数写成 12 条，实际分别是 <b>80 行</b>与 <b>19 条</b>；另有一处注释残留说灰项 id 复用 <span class="mono">ID_CONFIG_FAIL</span>，代码实为独立 id 119–123。均以订正 commit 修掉，tag 与二进制未动。</li>
             <li>单文件体积 363,520 字节（355.0 KiB），比上一版 +2,048；<span class="mono">.text</span> +1,568、<span class="mono">.rdata</span> +352（新增中文文案），<span class="mono">.data</span>/<span class="mono">.xdata</span> 未变。<b>Windows 真机未验证</b>：子菜单能否正常弹出、灰项文本是否被系统菜单裁掉都没看过。</li>
           </ul>
         </article>
