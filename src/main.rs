@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 #![allow(non_snake_case)]
 
+mod diagnose;
 mod dpi;
 mod metrics;
 mod netwrap;
@@ -36,6 +37,14 @@ const ID_EXIT: u32 = 117;
 // 两条灰条均为 MF_GRAYED、不可点击；apply_menu 的命令分派从不匹配该 id，
 // 它也不承担图标 / tooltip / tip 语义。共用同一 id 是有意为之，不是复制粘贴遗漏。
 const ID_CONFIG_FAIL: u32 = 118;
+// 诊断子菜单的 5 条只读灰项：均为 MF_GRAYED、不可点击，命令分派不匹配它们。
+// 用独立编号（119–123）而不是复用 ID_CONFIG_FAIL，避免同一菜单内出现 5 个同 id 项
+// （Windows 允许重复 id，但按 id 反查时只会命中第一项，留歧义没意义）。
+const ID_DIAG_VER: u32 = 119;
+const ID_DIAG_TARGET: u32 = 120;
+const ID_DIAG_AWARE: u32 = 121;
+const ID_DIAG_DPI: u32 = 122;
+const ID_DIAG_INTERVAL: u32 = 123;
 
 static mut APP_PTR: *mut App = std::ptr::null_mut();
 
@@ -415,6 +424,28 @@ unsafe fn show_menu(hwnd: HWND, o: &ViewOptions, config_failed: bool, autostart_
     AppendMenuW(menu, MF_SEPARATOR, 0, t.as_ptr());
     item!(menu, ID_RESET, "重置位置", false);
     item!(menu, ID_ABOUT, "关于 / 操作说明", false);
+
+    // 诊断信息：只读灰色子菜单，5 条 MF_GRAYED 灰项，不可点击；灰项 id 复用 ID_CONFIG_FAIL
+    // 占位（与失败灰条同策略：不进 apply_menu 分派，见该常量上方注释）。两条只读 API 只在
+    // 菜单展开这一刻查询一次，不进定时器回调、不进每帧绘制。
+    let awareness = process_dpi_awareness();
+    let win_dpi = window_dpi(hwnd);
+    let diag = CreatePopupMenu();
+    if !diag.is_null() {
+        let rows: [(u32, String); 5] = [
+            (ID_DIAG_VER, format!("版本：{}", diagnose::format_version(env!("CARGO_PKG_VERSION")))),
+            (ID_DIAG_TARGET, format!("构建：{}", diagnose::format_target())),
+            (ID_DIAG_AWARE, format!("DPI 感知：{}", diagnose::format_awareness(awareness))),
+            (ID_DIAG_DPI, format!("显示器 DPI：{}", diagnose::format_dpi(win_dpi))),
+            (ID_DIAG_INTERVAL, format!("刷新间隔：{}", diagnose::format_interval(o.interval_ms))),
+        ];
+        for (id, row) in rows {
+            let row_t = wide(&row);
+            AppendMenuW(diag, MF_GRAYED, id as usize, row_t.as_ptr());
+        }
+        let diag_t = wide("诊断信息");
+        AppendMenuW(menu, MF_POPUP, diag as usize, diag_t.as_ptr());
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, t.as_ptr());
     let (show_config, show_autostart) = menu_notes(config_failed, autostart_failed);
     // 两条灰条共用 ID_CONFIG_FAIL 占位 id：均 MF_GRAYED 不可点、apply_menu 从不匹配，
@@ -632,6 +663,55 @@ unsafe fn correct_render_dpi(hwnd: HWND, render: Render) -> Render {
     match Render::new(scale) {
         Some(r) => r,
         None => render,
+    }
+}
+
+/// 查询当前进程的 DPI 感知枚举。
+///
+/// `GetProcessDpiAwareness` 属 shcore.dll（最低 Win8.1），按既有范本动态解析：拿不到库 / 函数、
+/// HRESULT 非 S_OK(0)、或写回枚举值越界（>2）一律返回 `None` → 界面「不可用」。
+/// 句柄用 `GetCurrentProcess()` 伪句柄：无需 `OpenProcess`/`CloseHandle`，也不涉及权限申请。
+unsafe fn process_dpi_awareness() -> Option<u32> {
+    let lib = LoadLibraryW(wide("shcore.dll").as_ptr());
+    if lib.is_null() {
+        return None;
+    }
+    let p = GetProcAddress(lib, b"GetProcessDpiAwareness\0".as_ptr());
+    if p.is_null() {
+        return None;
+    }
+    type GetAware = unsafe extern "system" fn(HANDLE, *mut u32) -> i32;
+    let f: GetAware = std::mem::transmute_copy(&p);
+    let mut value: u32 = 0;
+    let hr = f(GetCurrentProcess(), &mut value);
+    if hr != 0 {
+        return None;
+    }
+    if value > 2 {
+        return None;
+    }
+    Some(value)
+}
+
+/// 查询窗口所在显示器的 DPI（只读展示：不据此重建 Render、不做任何摆位）。
+///
+/// `GetDpiForWindow` 最低 Win10 1607，动态从 user32 解析；拿不到函数或返回 0 → `None`。
+unsafe fn window_dpi(hwnd: HWND) -> Option<u32> {
+    let lib = LoadLibraryW(wide("user32.dll").as_ptr());
+    if lib.is_null() {
+        return None;
+    }
+    let p = GetProcAddress(lib, b"GetDpiForWindow\0".as_ptr());
+    if p.is_null() {
+        return None;
+    }
+    type GetDpi = unsafe extern "system" fn(HWND) -> u32;
+    let f: GetDpi = std::mem::transmute_copy(&p);
+    let dpi = f(hwnd);
+    if dpi == 0 {
+        None
+    } else {
+        Some(dpi)
     }
 }
 

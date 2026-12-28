@@ -1,6 +1,6 @@
 # PerfMon
 
-**零依赖的 Windows 悬浮系统性能监控器** — 单个 exe，约 353 KiB（Release 构建实测 361,472 字节），无渲染循环、无后台线程、无第三方库。
+**零依赖的 Windows 悬浮系统性能监控器** — 单个 exe，约 355 KiB（Release 构建实测 363,520 字节），无渲染循环、无后台线程、无第三方库。
 
 <img src="docs/screenshot.png" width="360" alt="PerfMon 截图">
 
@@ -45,6 +45,7 @@
 - **分层窗口**（`WS_EX_LAYERED`）直接贴位图，无闪烁。
 - **事件驱动**：所有采样由 `SetTimer` 驱动，空闲时不渲染、不占 CPU；进程以 `BELOW_NORMAL_PRIORITY_CLASS` 运行。
 - **无后台线程**：增量计数器（CPU 时间、磁盘/网络字节）在主线程采样即可。
+- **诊断信息**：右键菜单里的只读子菜单，显示版本、构建架构/系统、进程 DPI 感知状态、窗口所在显示器 DPI 与缩放比、当前刷新间隔（值取自运行时或编译期常量，查不到显示「不可用」）。
 - **DPI 感知**：使用 Per-Monitor V2。缩放变化时重建绘图资源，并按系统的建议矩形（`WM_DPICHANGED` 的 `lParam`）取建议的左上位置摆位；建议宽高不采纳，高度仍由内容自适应。**真机多屏高 DPI 环境未验证**，这块行为属代码推演。
 - **配置持久化**：`%APPDATA%\RustPerfMonitor\config.ini` 保存窗口位置与各项开关。
 - **单实例**：命名互斥体防止重复启动。
@@ -59,7 +60,7 @@ cd perfmon
 cargo build --release
 ```
 
-产物：`target/release/perfmon.exe`（`Cargo.toml` 中已启用 `opt-level="z"`、LTO、strip，实测 361,472 字节 / 约 353.0 KiB）。
+产物：`target/release/perfmon.exe`（`Cargo.toml` 中已启用 `opt-level="z"`、LTO、strip，实测 363,520 字节 / 约 355.0 KiB）。
 
 ## 兼容性
 

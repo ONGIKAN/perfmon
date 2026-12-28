@@ -1,5 +1,64 @@
 # Changelog
 
+## v1.0.15 — 2026-12-29
+
+> **未验证说明**：本轮验证全在 Linux host（纯函数 harness + clippy + 交叉编译）。**没有在 Windows 真机验证**：菜单里那个「诊断信息」子菜单能否正常展开、五条灰项的文本宽度是否被系统菜单裁掉、`GetProcessDpiAwareness` 与 `GetDpiForWindow` 在这台机器上的真实返回值，全部没看过。下面每个字段只保证「值取自运行时或编译期常量」，不保证「值在真机上长这样」。
+
+### 做了什么
+
+菜单里新增一个**只读的灰色子菜单「诊断信息」**，挂在「关于 / 操作说明」之后。这个工具以前出问题只能靠猜，现在关键运行事实能直接看见。
+
+五条灰项（`MF_GRAYED`，不可点）：
+1. **版本**：`env!("CARGO_PKG_VERSION")`，编译期常量，不是写死的字符串。
+2. **构建**：`std::env::consts::{ARCH, OS}` 拼的「架构 · 系统」，**文案里明确标注「非完整三元组」**。
+3. **DPI 感知**：动态解析 `shcore.dll` 的 `GetProcessDpiAwareness(GetCurrentProcess(), &v)`：0 未感知 / 1 系统感知 / 2 每显示器感知 / 其他或查询失败 → 未知或不可用。
+4. **显示器 DPI**：动态解析 `GetDpiForWindow(hwnd)`，套既有 `dpi::dpi_scale` 折算百分比，显示如 `144 DPI · 150%`；拿不到或为 0 显示「不可用」。
+5. **刷新间隔**：当前 `interval_ms` 的值。
+
+### 三个字段为什么没做成"看起来很全"的样子
+
+- **没有完整构建三元组**：Cargo 的 `TARGET` 环境变量**只注入给 build script**，源码里 `env!("TARGET")` 拿不到。本仓没有 `build.rs`，为了一行展示去加 build script 属于扩大构建面，本轮不做——所以退成架构/系统，并在文案里明说「非完整三元组」。
+- **没有显示间隔的"来源"**：源码里 `ViewOptions` 没有来源字段，间隔只可能来自 ini 合法值或默认 1000（`main.rs:246-274`；全仓无命令行解析）。要显示来源就得改配置加载链路并新增状态，本轮不碰，所以**只显示值、不显示来源**。
+- **DPI 感知不写 "Per-Monitor V2"**：枚举 2 在 API 层无法区分 V1 / V2，写 V2 就是编。文案只写「每显示器感知」。
+
+### 改了什么
+
+1. **新增 `src/diagnose.rs`（50 行）**：纯格式化函数，不依赖任何 Windows / FFI 类型，host 可直测。
+   - `format_version(v: &str) -> String`：空串 → 「不可用」。**版本串由调用方传入**（`env!` 留在 `main.rs`），这样 harness 不必依赖 Cargo 注入。
+   - `format_awareness(Option<u32>) -> &'static str`：`None` → 不可用；0/1/2 → 未感知 / 系统感知 / 每显示器感知；其他 → 未知。
+   - `format_dpi(Option<u32>) -> String`：`None`/0 → 不可用；否则 `{dpi} DPI · {pct}%`（`dpi_scale(dpi)*100` 四舍五入）。
+   - `format_interval(ms)`、`format_target()`。
+2. **`src/main.rs`（72+/0− 纯新增）**：`mod diagnose`；`show_menu` 里构造子菜单（挂在 `ID_ABOUT` 之后）；两个只读查询函数 `process_dpi_awareness()` / `window_dpi(hwnd)`，沿用既有 `LoadLibraryW` + `GetProcAddress` + `transmute_copy` 动态解析风格，**失败一律 `None` 而不是猜默认值**。
+   - 灰项用独立 id（119–123），**不复用** `ID_CONFIG_FAIL`：Windows 允许同菜单内重复 id，但按 id 反查只会命中第一项，留歧义没意义。`apply_menu` 未加分支（灰项不可点）。
+   - 子菜单由末尾唯一的 `DestroyMenu(menu)` 连带销毁，无重复销毁。
+   - 句柄用 `GetCurrentProcess()` 伪句柄：不 `OpenProcess`、不 `CloseHandle`、不涉及权限。
+3. **新增 `tools/diag_checks/`（`diag_checks.rs` 64 行 / `run.sh` 20 行 / `README.md` 26 行）**：`include!` 真实 `src/diagnose.rs` 与 `src/dpi.rs`，12 条断言覆盖每条分支，含「不可用」「未知」分支与 host 架构断言（只验格式、不绑死具体架构串）。
+
+### 验证（本轮实跑）
+
+- `bash tools/diag_checks/run.sh` → 退出码 **0**，末行 `ALL DIAG CHECKS PASSED`。12 条断言逐条输出：`format_version("1.0.15")` / `format_version("")` → 不可用；awareness None/0/1/2/3；dpi None/0/96/144；interval 500/1000/2000/5000；target 格式。
+- `bash tools/dpi_checks/run.sh` → 退出码 **0**（8 档 + R1–R11 回归未破）。
+- `bash tools/netwrap_checks/run.sh` → 退出码 **0**（E1–E10 回归未破）。
+- `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，0 warning。
+- `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。产物 **363,520 字节**（比 v1.0.14 的 361,472 多 **2,048**），sha256 `767fd6de913432a555cf090a7a6507d923f4a02babcb12f53e7203cf06a5bbb8`。
+  - 节级（拿 v1.0.14 Release 资产对比）：`.text` `0x46748 → 0x46d68`（**+1,568**）、`.rdata` `0x99d0 → 0x9b30`（**+352**，新增的中文文案与格式化字符串落在这里）、`.data` / `.xdata` 不变。合计 +1,920，加上对齐到 2,048——增量与新代码方向一致。
+- `corrupt .drectve at end of def file` 为 mingw 基线链接器噪声；本机构建不可字节复现，哈希仅记录。
+- crate 内无 `#[cfg(test)]`，**未跑 `cargo test`，不声称单测通过**。
+- `git diff --numstat`：`src/main.rs` 72+/0；新建 `src/diagnose.rs`（50 行）、`tools/diag_checks/*`（64+20+26 行）；`Cargo.toml` 1/1、`Cargo.lock` 1/1。
+
+### 行为变化边界
+
+- **不变**：采样、聚合、定时器、绘制、`present()`/分层窗口、DPI 感知设置与实际缩放行为、ini 键名与解析、注册表、拖拽（仍冻结）、多屏定位（仍冻结）。
+- **新增**：右键菜单多一个「诊断信息」子菜单；菜单展开时多两次只读 API 调用（`GetProcessDpiAwareness`、`GetDpiForWindow`）。
+
+### 本轮没验证什么
+
+- **真机菜单渲染**：子菜单能否正常弹出、五条灰项的文本是否被系统菜单宽度裁掉、灰项的灰色状态是否直观，全未看。
+- **两个 API 的真实返回值**：`GetProcessDpiAwareness` 在本程序（Per-Monitor V2 已设置）下是否返回 2、`GetDpiForWindow` 返回的 DPI 值，未在 Windows 上读。
+- 低版本回退路径（shcore 缺失 / 函数不存在 / HRESULT 非 S_OK）的真机表现未验。
+- **菜单展开瞬间这两次调用的耗时未测**——没有声称"零开销"，也没有加缓存。
+- 架构/系统不是构建三元组这一点已在界面文案里标注，不是缺陷。
+
 ## v1.0.14 — 2026-12-28
 
 > **未验证说明**：本轮所有验证都在 Linux host 完成（harness + clippy + 交叉编译）。**没有在 Windows 真机多屏高 DPI 环境验证**：`WM_DPICHANGED` 是否真的在跨屏拖动时投递、`lParam` 建议矩形的实际取值、采纳位置后分层窗口与内容的贴合度、`x/y` 回写后的 ini 恢复与拖拽偏移，全部没在真机看过。策略选择（只采纳位置、不采纳建议尺寸）也是按代码推理定的，没有真机对比。

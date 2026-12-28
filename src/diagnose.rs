@@ -1,0 +1,50 @@
+// 诊断信息格式化：吃原始值、吐界面文案；不依赖任何 Windows / FFI 类型，便于 host harness 直测。
+
+/// ① 程序版本：吃编译期版本串（main.rs 用 `env!("CARGO_PKG_VERSION")` 传入）。
+/// 空串视为未知，界面显示「不可用」；函数本身不读环境变量。
+pub fn format_version(v: &str) -> String {
+    if v.is_empty() {
+        "不可用".into()
+    } else {
+        v.into()
+    }
+}
+
+/// ③ 进程 DPI 感知状态：`None`=查询失败；0/1/2=枚举；其他=未知。
+///
+/// 注意：枚举 2 在 API 层无法区分 Per-Monitor V1 / V2，文案不写 V2 前缀。
+pub fn format_awareness(a: Option<u32>) -> &'static str {
+    match a {
+        None => "不可用",
+        Some(0) => "未感知",
+        Some(1) => "系统感知",
+        Some(2) => "每显示器感知",
+        Some(_) => "未知",
+    }
+}
+
+/// ④ 窗口所在显示器 DPI：`None` / `0` 视为不可用；缩放百分比由 `crate::dpi::dpi_scale`
+/// 折算后四舍五入取整。
+pub fn format_dpi(dpi: Option<u32>) -> String {
+    match dpi {
+        None | Some(0) => "不可用".to_string(),
+        Some(d) => {
+            let pct = (crate::dpi::dpi_scale(d) * 100.0).round() as u32;
+            format!("{d} DPI · {pct}%")
+        }
+    }
+}
+
+/// ⑤ 刷新间隔当前值（来源本轮不显示）。
+pub fn format_interval(ms: u32) -> String {
+    format!("{ms} ms")
+}
+
+/// ② 构建目标：标准库 `consts` 的架构 / 系统拼接，**不是完整三元组**，文案如实标注。
+pub fn format_target() -> String {
+    format!(
+        "{} · {}（架构/系统，非完整三元组）",
+        std::env::consts::ARCH,
+        std::env::consts::OS
+    )
+}
