@@ -36,7 +36,7 @@
 
 ### 验证（本轮实跑）
 
-- `bash tools/diag_checks/run.sh` → 退出码 **0**，末行 `ALL DIAG CHECKS PASSED`。12 条断言逐条输出：`format_version("1.0.15")` / `format_version("")` → 不可用；awareness None/0/1/2/3；dpi None/0/96/144；interval 500/1000/2000/5000；target 格式。
+- `bash tools/diag_checks/run.sh` → 退出码 **0**，末行 `ALL DIAG CHECKS PASSED`。**19 条断言**逐条输出：`format_version("1.0.15")` / `format_version("")` → 不可用；awareness None/0/1/2/3；dpi None/0/96/144；interval 500/1000/2000/5000；target 格式。
 - `bash tools/dpi_checks/run.sh` → 退出码 **0**（8 档 + R1–R11 回归未破）。
 - `bash tools/netwrap_checks/run.sh` → 退出码 **0**（E1–E10 回归未破）。
 - `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，0 warning。
@@ -44,7 +44,11 @@
   - 节级（拿 v1.0.14 Release 资产对比）：`.text` `0x46748 → 0x46d68`（**+1,568**）、`.rdata` `0x99d0 → 0x9b30`（**+352**，新增的中文文案与格式化字符串落在这里）、`.data` / `.xdata` 不变。合计 +1,920，加上对齐到 2,048——增量与新代码方向一致。
 - `corrupt .drectve at end of def file` 为 mingw 基线链接器噪声；本机构建不可字节复现，哈希仅记录。
 - crate 内无 `#[cfg(test)]`，**未跑 `cargo test`，不声称单测通过**。
-- `git diff --numstat`：`src/main.rs` 72+/0；新建 `src/diagnose.rs`（50 行）、`tools/diag_checks/*`（64+20+26 行）；`Cargo.toml` 1/1、`Cargo.lock` 1/1。
+- `git diff --numstat`：`src/main.rs` **80+/0**（原稿写 72+/0 少算了后来补的 5 个 `ID_DIAG_*` 常量与注释共 8 行）；新建 `src/diagnose.rs`（50 行）、`tools/diag_checks/*`（64+20+26 行）；`Cargo.toml` 1/1、`Cargo.lock` 1/1。
+
+### 订正（发布后自查）
+
+tag `v1.0.15` 里的 CHANGELOG 有两处数字写小了：`src/main.rs` 实际 **80+/0**（不是 72+/0）、diag harness 实际 **19 条断言**（不是 12 条）。另有一处注释残留说「灰项 id 复用 ID_CONFIG_FAIL」，而代码早已改成 119–123 独立常量。三处都**不改 tag**，走后续订正 commit：注释与本文数字在本 commit 更正，Release 正文同步更正。
 
 ### 行为变化边界
 

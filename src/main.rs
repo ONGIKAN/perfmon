@@ -425,8 +425,9 @@ unsafe fn show_menu(hwnd: HWND, o: &ViewOptions, config_failed: bool, autostart_
     item!(menu, ID_RESET, "重置位置", false);
     item!(menu, ID_ABOUT, "关于 / 操作说明", false);
 
-    // 诊断信息：只读灰色子菜单，5 条 MF_GRAYED 灰项，不可点击；灰项 id 复用 ID_CONFIG_FAIL
-    // 占位（与失败灰条同策略：不进 apply_menu 分派，见该常量上方注释）。两条只读 API 只在
+    // 诊断信息：只读灰色子菜单，5 条 MF_GRAYED 灰项，不可点击；灰项用独立 id
+    // ID_DIAG_VER..ID_DIAG_INTERVAL（119-123），不复用 ID_CONFIG_FAIL——同一菜单里堆 5 个
+    // 同 id 会让按 id 反查只命中第一项。灰项不进 apply_menu 分派。两条只读 API 只在
     // 菜单展开这一刻查询一次，不进定时器回调、不进每帧绘制。
     let awareness = process_dpi_awareness();
     let win_dpi = window_dpi(hwnd);
