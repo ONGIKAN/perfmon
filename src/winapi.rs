@@ -92,6 +92,10 @@ pub const TPM_RIGHTBUTTON: u32 = 0x0002;
 pub const TPM_NONOTIFY: u32 = 0x0080;
 pub const TPM_RETURNCMD: u32 = 0x0100;
 
+// ---- clipboard / global memory --------------------------------------------------
+pub const GMEM_MOVEABLE: UINT = 0x0002;
+pub const CF_UNICODETEXT: UINT = 13;
+
 // ---- tray ----------------------------------------------------------------------
 pub const NIM_ADD: DWORD = 0;
 pub const NIM_MODIFY: DWORD = 1;
@@ -480,6 +484,10 @@ extern "system" {
         buf: *mut WCHAR,
         size: *mut DWORD,
     ) -> BOOL;
+    pub fn GlobalAlloc(uFlags: UINT, dwBytes: SIZE_T) -> HANDLE;
+    pub fn GlobalLock(hMem: HANDLE) -> *mut c_void;
+    pub fn GlobalUnlock(hMem: HANDLE) -> BOOL;
+    pub fn GlobalFree(hMem: HANDLE) -> HANDLE;
 }
 
 // --------------------------------------------------------------------- psapi ----
@@ -607,6 +615,10 @@ extern "system" {
     pub fn IsWindowVisible(hwnd: HWND) -> BOOL;
     pub fn SetProcessDPIAware() -> BOOL;
     pub fn FillRect(dc: HDC, rect: *const RECT, brush: HBRUSH) -> i32;
+    pub fn OpenClipboard(hWndNewOwner: HWND) -> BOOL;
+    pub fn EmptyClipboard() -> BOOL;
+    pub fn SetClipboardData(uFormat: UINT, hMem: HANDLE) -> HANDLE;
+    pub fn CloseClipboard() -> BOOL;
 }
 
 // ---------------------------------------------------------------------- gdi32 ----

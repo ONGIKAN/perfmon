@@ -12,7 +12,9 @@ mod dpi {
 mod diagnose {
     include!("../../src/diagnose.rs");
 }
-use diagnose::{format_awareness, format_dpi, format_interval, format_target, format_version};
+use diagnose::{
+    assemble_diag, format_awareness, format_dpi, format_interval, format_target, format_version,
+};
 
 fn main() {
     // ① 版本：编译期版本串由 main.rs 传入；空串视为未知 → 不可用。
@@ -59,6 +61,69 @@ fn main() {
     assert!(!t.is_empty(), "target empty");
     assert!(t.contains(" · "), "got {t}");
     println!("target = {t}");
+
+    // ---- assemble_diag 拼装（A1–A8） ----
+
+    // A1 全可用：首行标识 + 五条逐项命中，构建行含 ` · `。
+    let a1 = assemble_diag("1.0.16", Some(2), Some(144), 1000);
+    assert!(a1.contains("PerfMon v1.0.16 诊断信息"), "got {a1}");
+    assert!(a1.contains("版本：1.0.16"), "got {a1}");
+    assert!(a1.contains("DPI 感知：每显示器感知"), "got {a1}");
+    assert!(a1.contains("显示器 DPI：144 DPI · 150%"), "got {a1}");
+    assert!(a1.contains("刷新间隔：1000 ms"), "got {a1}");
+    assert!(a1.contains(" · "), "got {a1}");
+    println!("A1 full available:\n{a1}");
+
+    // A2 全不可用：版本/感知/DPI 三行原样「不可用」，不出现伪造感知名或 DPI 数值。
+    let a2 = assemble_diag("", None, None, 1000);
+    assert!(a2.contains("版本：不可用"), "got {a2}");
+    assert!(a2.contains("DPI 感知：不可用"), "got {a2}");
+    assert!(a2.contains("显示器 DPI：不可用"), "got {a2}");
+    assert!(!a2.contains("每显示器感知"), "got {a2}");
+    assert!(!a2.contains(" DPI · "), "got {a2}");
+    println!("A2 unavailable:\n{a2}");
+
+    // A3 未感知 + 96 DPI + 500 ms。
+    let a3 = assemble_diag("1.0.16", Some(0), Some(96), 500);
+    assert!(a3.contains("未感知"), "got {a3}");
+    assert!(a3.contains("96 DPI · 100%"), "got {a3}");
+    assert!(a3.contains("500 ms"), "got {a3}");
+    println!("A3:\n{a3}");
+
+    // A4 系统感知；dpi Some(0) 走不可用分支；间隔 2000 ms。
+    let a4 = assemble_diag("1.0.16", Some(1), Some(0), 2000);
+    assert!(a4.contains("系统感知"), "got {a4}");
+    assert!(a4.contains("显示器 DPI：不可用"), "got {a4}");
+    assert!(a4.contains("2000 ms"), "got {a4}");
+    println!("A4:\n{a4}");
+
+    // A5 换行结构：总行数 6（首行 + 5 行），分隔为 \r\n，无孤立 LF。
+    for (label, text) in [("A1", &a1), ("A2", &a2)] {
+        let n_lines = text.split("\r\n").count();
+        assert_eq!(n_lines, 6, "{label} lines={n_lines}");
+        assert_eq!(text.matches("\r\n").count(), 5, "{label} crlf count");
+        assert!(!text.replace("\r\n", "").contains('\n'), "{label} lone LF");
+        println!("{label} lines=6, crlf=5, no lone LF");
+    }
+
+    // A6 结尾无尾随空白：不以 CR/LF/空格结尾；A1 末行以间隔值收尾。
+    for (label, text) in [("A1", &a1), ("A2", &a2)] {
+        assert!(!text.ends_with("\r"), "{label} trailing CR");
+        assert!(!text.ends_with("\n"), "{label} trailing LF");
+        assert!(!text.ends_with(' '), "{label} trailing space");
+    }
+    assert!(a1.ends_with("1000 ms"), "got {a1}");
+    println!("A6 no trailing whitespace");
+
+    // A7 未知枚举 Some(3)：感知行含「未知」。
+    let a7 = assemble_diag("1.0.16", Some(3), None, 1000);
+    assert!(a7.contains("未知"), "got {a7}");
+    println!("A7 unknown awareness:\n{a7}");
+
+    // A8 版本串非空：首行版本号与输入一致（format_version 既有两条断言保留在上文）。
+    let a8 = assemble_diag("1.0.16", None, None, 1000);
+    assert!(a8.contains("PerfMon v1.0.16 诊断信息"), "got {a8}");
+    println!("A8 version header matches input");
 
     println!("ALL DIAG CHECKS PASSED");
 }

@@ -1,5 +1,76 @@
 # Changelog
 
+## v1.0.16 — 2026-12-30
+
+> **未验证说明**：全部验证仍在 Linux host（纯函数 harness + clippy + 交叉编译）。**没有 Windows 真机**：点「复制诊断信息」之后能不能真的粘出中文、CR-LF 在记事本里是不是三行、剪贴板被别的程序占着时是不是安静地失败，都没看过。下面只保证「代码路径按 MS 文档的所有权规则写」和「拼装结果在 harness 里被断言」，不保证真机行为。
+
+### 做了什么
+
+诊断子菜单原来五条只能看，报问题时得手抄。这一版在子菜单末尾加一条**可点击**的「复制诊断信息」（先一条分隔线），点一下把五个字段拼成一段纯文本放进剪贴板，直接粘到 issue / 聊天窗里。
+
+生成的文本（`\r\n` 分行，末行不带尾随换行）：
+
+```
+PerfMon v1.0.16 诊断信息
+版本：1.0.16
+构建：x86_64 · windows（架构/系统，非完整三元组）
+DPI 感知：每显示器感知
+显示器 DPI：144 DPI · 150%
+刷新间隔：1000 ms
+```
+
+- 首行带版本号，粘出去能一眼认出是哪一版；字段全部复用 v1.0.15 那五个 formatter，**「不可用」项原样写「不可用」**，不补默认值。
+- 行尾用 `\r\n`：`CF_UNICODETEXT` 的标准格式就是 CR-LF（MS 「Standard Clipboard Formats」页明载），旧版记事本认这个。
+
+### 剪贴板这段为什么值得单独说
+
+Win32 剪贴板最经典的 bug 是**重复释放**：`SetClipboardData` 成功后内存所有权移交系统，应用再 `GlobalFree` 就是双重释放。所以实现严格按一张所有权表走：
+
+| 步骤 | 失败时 | 已分配资源 | 动作 |
+|---|---|---|---|
+| `OpenClipboard(hwnd)` | 返回 0 | 无 | 直接返回，不关（从未打开） |
+| `EmptyClipboard()` | 返回 0 | 无 | 关闭剪贴板 |
+| `GlobalAlloc(GMEM_MOVEABLE, bytes)` | NULL | 无 | 关闭剪贴板 |
+| `GlobalLock(h)` | NULL | `h` | `GlobalFree(h)` + 关闭 |
+| 拷贝 → `GlobalUnlock` → `SetClipboardData` | NULL | `h` | `GlobalFree(h)` + 关闭 |
+| `SetClipboardData` 成功 | — | 所有权移交系统 | **绝不 `GlobalFree`、不再解引用**，只关闭 |
+
+其他要点：
+- 字节数按 `units.len() * 2`，`units = text.encode_utf16().chain(once(0))`——**UTF-16 单元数 × 2**，含结尾那个双字节 0。
+- `OpenClipboard` 传本窗 `hwnd`，**不传 NULL**（NULL owner 会让 `EmptyClipboard` 把 owner 置于 NULL，随后 `SetClipboardData` 失败）。
+- 顺序固定 Lock → 拷贝 → **Unlock** → `SetClipboardData` → `CloseClipboard`；Unlock 必须在设置数据之前。
+- `OpenClipboard` **单次尝试，不重试、不 `Sleep`**：剪贴板被占是常态，在 UI 线程里等会卡菜单。失败只写一条 `%TEMP%\perfmon_panic.log`（复用既有 `log_config_failure`），不弹框打断。
+- 不涉及 `OpenProcess` / `CloseHandle`；`GlobalFree` 全文件只在两条失败分支出现。
+
+### 纯函数与 harness
+
+- `src/diagnose.rs` 新增 `assemble_diag(version, awareness, dpi, interval_ms) -> String`：吃原始值吐文本，不碰 FFI、不读时钟、不读命令行。构建行仍由 `format_target()` 出。
+- `tools/diag_checks/` 增 A1–A8：全可用 / 全部不可用（版本空串 + 感知 None + DPI None）/ 未感知 96DPI / 混合（系统感知 + DPI 不可用）/ 六行结构与 `\r\n` / 结尾无多余空白 / 未知枚举 / 首行版本串回显。**未删既有 19 条断言，文件内 assert 总数 19 → 30（+11）。**
+
+### 验证（本轮实跑）
+
+- `bash tools/diag_checks/run.sh` → 退出码 **0**，末行 `ALL DIAG CHECKS PASSED`；A7 打印的整段文本（含「DPI 感知：未知」「显示器 DPI：不可用」）已粘在回执里。
+- `bash tools/dpi_checks/run.sh` → 退出码 **0**；`bash tools/netwrap_checks/run.sh` → 退出码 **0**（E1–E10 回归未破）。
+- `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，0 warning。
+- `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。产物 **366,080 字节**（v1.0.15 为 363,520，**+2,560**），sha256 `7d9f663b272ab9e5467aa99b373a72e9349e6a77ba7bdbd3e3ec6d89a6db02ce`。
+  - 节级对比（拿 v1.0.15 Release 资产 objdump）：`.text` `0x46d68 → 0x475f8`（**+2,192**）、`.rdata` `0x9b30 → 0x9db0`（**+640**，新增菜单项文案与拼装字符串）、`.xdata` `0x309c → 0x3100`（**+100**，`copy_diag_to_clipboard` 的栈帧展开信息）、`.data` 不变。合计 +2,932，对齐后文件 +2,560。**注意**：这是把 `Cargo.toml` 版本号改成 1.0.16 之后重新构建的产物；改版本号前的那次构建是 366,592 字节 / `a6e3a7f9…`，两个都不一样——本机构建不可字节复现，也说明「先量后改版本号」的数字不能直接当发布数字用。
+- `corrupt .drectve at end of def file` 为 mingw 基线链接器噪声；本机构建不可字节复现，哈希仅本次记录。
+- crate 内无 `#[cfg(test)]`，**未跑 `cargo test`，不声称单测通过**。
+- `git diff --numstat`：`src/main.rs` 63+/0、`src/diagnose.rs` 21+/0、`src/winapi.rs` 12+/0、`tools/diag_checks/diag_checks.rs` 66+/1−、`tools/diag_checks/README.md` 2+/1−；`Cargo.toml` / `Cargo.lock` 各 1+/1−。
+
+### 行为变化边界
+
+- **不变**：采样、聚合、定时器、绘制、`present()`/分层窗口、DPI 感知与实际缩放、ini 键名与解析、注册表、拖拽与多屏定位（仍冻结）。五个灰项一个字符都没动。
+- **新增**：子菜单里多一条分隔线 + 一条可点项；点击时执行一次剪贴板写入。**成功没有任何界面反馈**——不弹框、不改状态栏，粘出来才知道成没成；这是有意的（不想为一次复制打断悬浮窗），但也确实是个体验缺口。
+
+### 本轮没验证什么
+
+- 真机粘贴效果：中文与 `·`、`：` 的 UTF-16 完整性，CR-LF 在旧版记事本 / 浏览器输入框 / 聊天窗里的分行表现。
+- `OpenClipboard` 被占用时返回 0 的真实行为，以及失败是否确实只落到日志文件。
+- 子菜单里「五条灰项 + 分隔线 + 一条可点项」的真机渲染与点击命中区（灰项与可点项在同一个子菜单里混排，没在真机上看过）。
+- 成功后系统侧内存生命周期（无法重复释放、无悬挂指针）——按文档写的路径，堆行为没验。
+- 点击瞬间这四次 user32 + 四次 kernel32 调用的耗时未测，不声称「零开销」，也没加缓存。
+
 ## v1.0.15 — 2026-12-29
 
 > **未验证说明**：本轮验证全在 Linux host（纯函数 harness + clippy + 交叉编译）。**没有在 Windows 真机验证**：菜单里那个「诊断信息」子菜单能否正常展开、五条灰项的文本宽度是否被系统菜单裁掉、`GetProcessDpiAwareness` 与 `GetDpiForWindow` 在这台机器上的真实返回值，全部没看过。下面每个字段只保证「值取自运行时或编译期常量」，不保证「值在真机上长这样」。

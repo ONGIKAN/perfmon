@@ -45,6 +45,8 @@ const ID_DIAG_TARGET: u32 = 120;
 const ID_DIAG_AWARE: u32 = 121;
 const ID_DIAG_DPI: u32 = 122;
 const ID_DIAG_INTERVAL: u32 = 123;
+// 诊断子菜单里唯一可点击的项：把五条诊断项拼成纯文本写进剪贴板。
+const ID_DIAG_COPY: u32 = 124;
 
 static mut APP_PTR: *mut App = std::ptr::null_mut();
 
@@ -207,6 +209,17 @@ impl App {
                 );
                 let cap = wide("关于 PerfMon");
                 MessageBoxW(self.hwnd, text.as_ptr(), cap.as_ptr(), MB_OK | MB_ICONINFORMATION);
+            },
+            ID_DIAG_COPY => unsafe {
+                let text = diagnose::assemble_diag(
+                    env!("CARGO_PKG_VERSION"),
+                    process_dpi_awareness(),
+                    window_dpi(self.hwnd),
+                    self.opts.interval_ms,
+                );
+                if !copy_diag_to_clipboard(self.hwnd, &text) {
+                    log_config_failure("剪贴板写入失败（OpenClipboard/SetClipboardData 未成功）");
+                }
             },
             ID_EXIT => unsafe {
                 PostQuitMessage(0);
@@ -444,6 +457,9 @@ unsafe fn show_menu(hwnd: HWND, o: &ViewOptions, config_failed: bool, autostart_
             let row_t = wide(&row);
             AppendMenuW(diag, MF_GRAYED, id as usize, row_t.as_ptr());
         }
+        AppendMenuW(diag, MF_SEPARATOR, 0, t.as_ptr());
+        let copy_t = wide("复制诊断信息");
+        AppendMenuW(diag, MF_STRING, ID_DIAG_COPY as usize, copy_t.as_ptr());
         let diag_t = wide("诊断信息");
         AppendMenuW(menu, MF_POPUP, diag as usize, diag_t.as_ptr());
     }
@@ -714,6 +730,53 @@ unsafe fn window_dpi(hwnd: HWND) -> Option<u32> {
     } else {
         Some(dpi)
     }
+}
+
+/// 把诊断文本以 `CF_UNICODETEXT` 写进剪贴板。单次尝试、不重试、不 `Sleep`；失败走调用方
+/// 留痕，不弹 MsgBox。
+///
+/// 所有权要点：`SetClipboardData` 成功后系统接管内存块，本函数**不再 `GlobalFree`**，也不再
+/// 解引用锁定指针；仅在失败路径释放已分配的句柄。顺序固定为
+/// OpenClipboard → EmptyClipboard → GlobalAlloc → GlobalLock → 拷贝 → GlobalUnlock
+/// → SetClipboardData → CloseClipboard（Unlock 必须在 SetClipboardData 之前）。
+unsafe fn copy_diag_to_clipboard(hwnd: HWND, text: &str) -> bool {
+    // 含尾 NUL 的 UTF-16 单元；bytes 是字节数（每单元 2 字节）。
+    let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0u16)).collect();
+    let bytes = units.len() * 2;
+
+    // 1. OpenClipboard：失败时剪贴板从未打开，不需要配对关闭。
+    if OpenClipboard(hwnd) == 0 {
+        return false;
+    }
+    // 2. EmptyClipboard：已打开，失败必须配对关闭。
+    if EmptyClipboard() == 0 {
+        CloseClipboard();
+        return false;
+    }
+    // 3. GlobalAlloc：分配失败无句柄可释放。
+    let h = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if h.is_null() {
+        CloseClipboard();
+        return false;
+    }
+    // 4. GlobalLock：锁失败释放已分配句柄。
+    let p = GlobalLock(h);
+    if p.is_null() {
+        GlobalFree(h);
+        CloseClipboard();
+        return false;
+    }
+    std::ptr::copy_nonoverlapping(units.as_ptr(), p as *mut u16, units.len());
+    // 锁计数 -1；返回值不据此重试（本流程 Lock/Unlock 各一次）。
+    GlobalUnlock(h);
+    // 5. SetClipboardData：失败释放句柄；成功则 h 所有权移交系统，禁止再释放。
+    if SetClipboardData(CF_UNICODETEXT, h).is_null() {
+        GlobalFree(h);
+        CloseClipboard();
+        return false;
+    }
+    CloseClipboard();
+    true
 }
 
 fn main() {

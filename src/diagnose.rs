@@ -48,3 +48,24 @@ pub fn format_target() -> String {
         std::env::consts::OS
     )
 }
+
+/// 把五条诊断项拼成可粘贴的纯文本（CR-LF 分行，末行不带尾随换行）。
+///
+/// 纯函数：不碰 FFI、不读命令行参数、不读时钟；构建行仍由 `format_target()` 出。
+/// 复用既有五个 formatter，不重复造格式化逻辑。
+pub fn assemble_diag(
+    version: &str,
+    awareness: Option<u32>,
+    dpi: Option<u32>,
+    interval_ms: u32,
+) -> String {
+    let rows = [
+        format!("版本：{}", format_version(version)),
+        format!("构建：{}", format_target()),
+        format!("DPI 感知：{}", format_awareness(awareness)),
+        format!("显示器 DPI：{}", format_dpi(dpi)),
+        format!("刷新间隔：{}", format_interval(interval_ms)),
+    ];
+    let header = format!("PerfMon v{version} 诊断信息");
+    std::iter::once(header).chain(rows).collect::<Vec<_>>().join("\r\n")
+}
