@@ -212,8 +212,8 @@
             <li>文本首行是 <span class="mono">PerfMon v1.0.16 诊断信息</span>，下面五行与菜单灰项一一对应，<b>「不可用」的项原样写「不可用」</b>；分行用 CR-LF（<span class="mono">CF_UNICODETEXT</span> 的标准格式），末行不带尾随换行。</li>
             <li>剪贴板这段的重点是<b>别重复释放</b>：<span class="mono">SetClipboardData</span> 成功后内存归系统，再 <span class="mono">GlobalFree</span> 就是双重释放。实现按六行所有权表走——<span class="mono">GlobalFree</span> 全文件只出现在 <span class="mono">GlobalLock</span> 失败与 <span class="mono">SetClipboardData</span> 失败两条分支。</li>
             <li>其他要点：字节数按 UTF-16 单元数 ×2（含结尾双字节 0）；<span class="mono">OpenClipboard</span> 传本窗句柄不传 NULL；顺序固定 Lock→拷贝→Unlock→<span class="mono">SetClipboardData</span>→<span class="mono">CloseClipboard</span>；被别的程序占着时<b>单次尝试、不重试、不 Sleep</b>，失败只写一条 <span class="mono">%TEMP%\perfmon_panic.log</span>，不弹框。</li>
-            <li>拼装是纯函数 <span class="mono">assemble_diag</span>，harness 加 A1–A8（全可用 / 全部不可用 / 未感知 / 混合 / 六行结构与 CR-LF / 结尾无空白 / 未知枚举 / 首行回显），断言 19→30；<span class="mono">dpi_checks</span>、<span class="mono">netwrap_checks</span> 回归退出 0，clippy 0 warning。</li>
-            <li>单文件 366,080 字节（357.5 KiB），比上一版 +2,560；<span class="mono">.text</span> +2,192、<span class="mono">.rdata</span> +640、<span class="mono">.xdata</span> +100。<b>复制成功没有任何界面反馈</b>（不弹框、不改状态栏）——这是有意的取舍，但也是体验缺口。<b>Windows 真机未验证</b>：粘贴出来的中文、CR-LF 分行、剪贴板被占时的行为都没看过。</li>
+            <li>拼装是纯函数 <span class="mono">assemble_diag</span>，harness 加 A1–A8（全可用 / 全部不可用 / 未感知 / 混合 / 六行结构与 CR-LF / 结尾无空白 / 未知枚举 / 首行回显），<span class="mono">assert!</span>/<span class="mono">assert_eq!</span> 宏调用 19→45；<span class="mono">dpi_checks</span>、<span class="mono">netwrap_checks</span> 回归退出 0，clippy 0 warning。</li>
+            <li>单文件 366,080 字节（357.5 KiB），比上一版 +2,560；<span class="mono">.text</span> +2,192、<span class="mono">.rdata</span> +640、<span class="mono">.idata</span> +292（8 个新导入符号）、<span class="mono">.pdata</span> +108、<span class="mono">.xdata</span> +100、<span class="mono">.reloc</span> +4（均为虚拟大小，虚拟合计 +3,336 与文件 +2,560 不同量，差在 512 字节文件对齐）。<b>复制成功没有任何界面反馈</b>（不弹框、不改状态栏）——这是有意的取舍，但也是体验缺口。<b>Windows 真机未验证</b>：粘贴出来的中文、CR-LF 分行、剪贴板被占时的行为都没看过。</li>
           </ul>
         </article>
         <article class="release">
