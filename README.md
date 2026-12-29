@@ -1,6 +1,6 @@
 # PerfMon
 
-**零依赖的 Windows 悬浮系统性能监控器** — 单个 exe，约 358 KiB（Release 构建实测 366,080 字节），无渲染循环、无后台线程、无第三方库。
+**零依赖的 Windows 悬浮系统性能监控器** — 单个 exe，约 357.5 KiB（Release 构建实测 366,080 字节），无渲染循环、无后台线程、无第三方库。
 
 <img src="docs/screenshot.png" width="360" alt="PerfMon 截图">
 

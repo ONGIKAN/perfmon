@@ -45,7 +45,7 @@ Win32 剪贴板最经典的 bug 是**重复释放**：`SetClipboardData` 成功�
 ### 纯函数与 harness
 
 - `src/diagnose.rs` 新增 `assemble_diag(version, awareness, dpi, interval_ms) -> String`：吃原始值吐文本，不碰 FFI、不读时钟、不读命令行。构建行仍由 `format_target()` 出。
-- `tools/diag_checks/` 增 A1–A8：全可用 / 全部不可用（版本空串 + 感知 None + DPI None）/ 未感知 96DPI / 混合（系统感知 + DPI 不可用）/ 六行结构与 `\r\n` / 结尾无多余空白 / 未知枚举 / 首行版本串回显。**未删既有 19 条断言，文件内 assert 总数 19 → 30（+11）。**
+- `tools/diag_checks/` 增 A1–A8：全可用 / 全部不可用（版本空串 + 感知 None + DPI None）/ 未感知 96DPI / 混合（系统感知 + DPI 不可用）/ 六行结构与 `\r\n` / 结尾无多余空白 / 未知枚举 / 首行版本串回显。**未删既有断言：`assert!` / `assert_eq!` 宏调用合计 19 → 45（+26）**；A1–A8 每条用例内部是多条宏，不是一条用例一个宏。
 
 ### 验证（本轮实跑）
 
@@ -53,7 +53,7 @@ Win32 剪贴板最经典的 bug 是**重复释放**：`SetClipboardData` 成功�
 - `bash tools/dpi_checks/run.sh` → 退出码 **0**；`bash tools/netwrap_checks/run.sh` → 退出码 **0**（E1–E10 回归未破）。
 - `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出码 **0**，0 warning。
 - `cargo build --release --target x86_64-pc-windows-gnu` → 退出码 **0**。产物 **366,080 字节**（v1.0.15 为 363,520，**+2,560**），sha256 `7d9f663b272ab9e5467aa99b373a72e9349e6a77ba7bdbd3e3ec6d89a6db02ce`。
-  - 节级对比（拿 v1.0.15 Release 资产 objdump）：`.text` `0x46d68 → 0x475f8`（**+2,192**）、`.rdata` `0x9b30 → 0x9db0`（**+640**，新增菜单项文案与拼装字符串）、`.xdata` `0x309c → 0x3100`（**+100**，`copy_diag_to_clipboard` 的栈帧展开信息）、`.data` 不变。合计 +2,932，对齐后文件 +2,560。**注意**：这是把 `Cargo.toml` 版本号改成 1.0.16 之后重新构建的产物；改版本号前的那次构建是 366,592 字节 / `a6e3a7f9…`，两个都不一样——本机构建不可字节复现，也说明「先量后改版本号」的数字不能直接当发布数字用。
+  - 节级对比（拿 v1.0.15 Release 资产 objdump，按虚拟大小）：`.text` `0x46d68 → 0x475f8`（**+2,192**）、`.rdata` `0x9b30 → 0x9db0`（**+640**，新增菜单项文案与拼装字符串）、`.idata` `0x1c08 → 0x1d2c`（**+292**，多出 8 个导入符号）、`.pdata` `0x1968 → 0x19d4`（**+108**，异常展开表）、`.xdata` `0x309c → 0x3100`（**+100**）、`.reloc` `0x358 → 0x35c`（**+4**）；`.data` / `.bss` / `.CRT` / `.tls` 不变。虚拟大小合计 +3,336，而文件只 +2,560 —— 差在 512 字节文件对齐与虚拟/原始大小不一致，两者不是同一个量。
 - `corrupt .drectve at end of def file` 为 mingw 基线链接器噪声；本机构建不可字节复现，哈希仅本次记录。
 - crate 内无 `#[cfg(test)]`，**未跑 `cargo test`，不声称单测通过**。
 - `git diff --numstat`：`src/main.rs` 63+/0、`src/diagnose.rs` 21+/0、`src/winapi.rs` 12+/0、`tools/diag_checks/diag_checks.rs` 66+/1−、`tools/diag_checks/README.md` 2+/1−；`Cargo.toml` / `Cargo.lock` 各 1+/1−。
@@ -62,6 +62,14 @@ Win32 剪贴板最经典的 bug 是**重复释放**：`SetClipboardData` 成功�
 
 - **不变**：采样、聚合、定时器、绘制、`present()`/分层窗口、DPI 感知与实际缩放、ini 键名与解析、注册表、拖拽与多屏定位（仍冻结）。五个灰项一个字符都没动。
 - **新增**：子菜单里多一条分隔线 + 一条可点项；点击时执行一次剪贴板写入。**成功没有任何界面反馈**——不弹框、不改状态栏，粘出来才知道成没成；这是有意的（不想为一次复制打断悬浮窗），但也确实是个体验缺口。
+
+### 发布后订正（REVIEW16）
+
+tag `v1.0.16` 已推不改，以下三处以新 commit 更正，Release 正文同步：
+
+1. **断言数写错**：原写「19 → 30（+11）」，那是按 `grep -c assert` 的行数算的，混了 `assert!` 与 `assert_eq!`。实际宏调用 **19 → 45（+26）**（`assert!` 6→30、`assert_eq!` 13→15）。
+2. **节级对比不全**：原只列 `.text`/`.rdata`/`.xdata`，漏了 `.idata`（+292，8 条导入符号）、`.pdata`（+108）、`.reloc`（+4）。
+3. **中间构建哈希不宜进交付文档**：原稿还写了一个「改版本号前」那次构建的字节数与哈希，那个产物没有发布、远端无从核对，留着只会让人以为有两个资产。已删去那组数字，只保留「改版本号前后字节不同，发布以最终构建为准」这句结论。
 
 ### 本轮没验证什么
 
