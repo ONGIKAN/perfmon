@@ -17,3 +17,9 @@ bash tools/netwrap_checks/run.sh
 
 脚本用 `rustc --edition 2021 -O` 编译到临时路径再执行；退出码写入日志文件、不被管道吞掉。
 通过时末尾打印 `ALL NETWRAP CHECKS PASSED`，每条 E 编号的结果逐条输出。
+
+## 覆盖口径
+
+- E1–E10：差值环绕、逐卡 cap、1 MiB 下限兜底、不跨卡借额度（既有口径，未改动）。
+- E11–E15：逐卡连续超 cap 帧数 `streak` 与 `unreliable` 判定——单帧偶发超 cap 仍钳 0；连续
+  `UNRELIABLE_STREAK`（3）帧超 cap 后该卡超 cap 方向按实测放行；返回第四元 `unreliable` 为任一卡达门槛。

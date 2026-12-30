@@ -24,4 +24,5 @@ bash tools/diag_checks/run.sh
 - `format_version` 吃编译期版本串参数：harness 传 `"1.0.15"` / `""` 两条，函数本身不读环境变量。
 - `format_target` 只验格式（非空、含 ` · ` 分隔符），不断言具体架构/系统串；host 上读到的是 host 环境。
 - `assemble_diag` 校验拼装文本：首行标识、五条逐项命中、CR-LF 分行、6 行结构、无尾随换行；不复测 formatter 内部逻辑。
+- `assemble_diag_with_net`：`net_unreliable=false` 逐字节等于 `assemble_diag`；`true` 时末尾追加一条网络不可信行，行数 6 → 7。
 - Windows 侧解析（`GetProcessDpiAwareness` / `GetDpiForWindow` / 剪贴板写入）不在本 harness 覆盖范围，真机表现未验证。

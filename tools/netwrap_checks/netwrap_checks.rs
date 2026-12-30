@@ -36,14 +36,14 @@ fn main() {
 
     // E6 聚合层：正常帧逐卡求和，首帧无 prev 不计增量；两卡均 1 Gbps
     let rows6 = vec![
-        (1u32, 1_010_000u32, 503_000u32, 1_000_000_000u32),
-        (2u32, 1_000u32, 200_000u32, 1_000_000_000u32),
+        (1u32, 1_010_000u32, 503_000u32, 1_000_000_000u32, 0u32),
+        (2u32, 1_000u32, 200_000u32, 1_000_000_000u32, 0u32),
     ];
     let prev6 = vec![
-        (1u32, 1_000_000u32, 500_000u32, 1_000_000_000u32),
-        (2u32, 4_294_967_000u32, 200_000u32, 1_000_000_000u32),
+        (1u32, 1_000_000u32, 500_000u32, 1_000_000_000u32, 0u32),
+        (2u32, 4_294_967_000u32, 200_000u32, 1_000_000_000u32, 0u32),
     ];
-    let (di6, du6, _) = net_aggregate(&rows6, &prev6, 1000);
+    let (di6, du6, _, _) = net_aggregate(&rows6, &prev6, 1000);
     assert_eq!(di6, 11_296, "E6 aggregate in: {di6}");
     assert_eq!(du6, 3_000, "E6 aggregate out: {du6}");
     println!("E6 aggregate in={di6} out={du6}");
@@ -52,23 +52,23 @@ fn main() {
     // 慢卡（100 Mbps）一帧跳 200,000,000 字节 > 本卡 cap 15,625,000 → 钳 0；
     // 快卡（1 Gbps）同帧 100,000,000 字节 < 本卡 cap 156,250,000 → 仍放行（收紧慢卡不误伤快卡）。
     let rows7 = vec![
-        (1u32, 101_000_000u32, 0u32, 1_000_000_000u32), // 快卡：delta 100,000,000
-        (2u32, 201_000_000u32, 0u32, 100_000_000u32),   // 慢卡：delta 200,000,000 → 钳 0
+        (1u32, 101_000_000u32, 0u32, 1_000_000_000u32, 0u32), // 快卡：delta 100,000,000
+        (2u32, 201_000_000u32, 0u32, 100_000_000u32, 0u32),   // 慢卡：delta 200,000,000 → 钳 0
     ];
     let prev7 = vec![
-        (1u32, 1_000_000u32, 0u32, 1_000_000_000u32),
-        (2u32, 1_000_000u32, 0u32, 100_000_000u32),
+        (1u32, 1_000_000u32, 0u32, 1_000_000_000u32, 0u32),
+        (2u32, 1_000_000u32, 0u32, 100_000_000u32, 0u32),
     ];
-    let (di7, du7, _) = net_aggregate(&rows7, &prev7, 1000);
+    let (di7, du7, _, _) = net_aggregate(&rows7, &prev7, 1000);
     assert_eq!(di7, 100_000_000, "E7 fast card released, slow card clamped: di={di7}");
     assert_eq!(du7, 0, "E7 out: {du7}");
     println!("E7 fast released / slow clamped: di={di7} du={du7}");
 
     // E8 下限兜底：speed 读成 0 的卡，10,000 字节增量 < 1 MiB 下限，不被零 cap 误钳 0。
     // （聚合侧 1 MiB 下限由 E8 覆盖；纯函数 frame_cap 本身不含下限，见 E10。）
-    let rows8 = vec![(1u32, 1_010_000u32, 0u32, 0u32)];
-    let prev8 = vec![(1u32, 1_000_000u32, 0u32, 0u32)];
-    let (di8, _, _) = net_aggregate(&rows8, &prev8, 1000);
+    let rows8 = vec![(1u32, 1_010_000u32, 0u32, 0u32, 0u32)];
+    let prev8 = vec![(1u32, 1_000_000u32, 0u32, 0u32, 0u32)];
+    let (di8, _, _, _) = net_aggregate(&rows8, &prev8, 1000);
     assert_eq!(di8, 10_000, "E8 zero-speed floor: di={di8}");
     println!("E8 zero-speed floor kept: di={di8}");
 
@@ -80,14 +80,14 @@ fn main() {
     assert_eq!(cap_a, 15_625_000, "E9 cap A: {cap_a}");
     assert_eq!(cap_b, 390_625_000, "E9 cap B: {cap_b}");
     let rows9 = vec![
-        (1u32, 151_000_000u32, 0u32, 100_000_000u32),  // 卡 A：delta 150,000,000 → 钳 0
-        (2u32, 102_000_000u32, 0u32, 2_500_000_000u32), // 卡 B：delta 100,000,000 → 放行
+        (1u32, 151_000_000u32, 0u32, 100_000_000u32, 0u32),  // 卡 A：delta 150,000,000 → 钳 0
+        (2u32, 102_000_000u32, 0u32, 2_500_000_000u32, 0u32), // 卡 B：delta 100,000,000 → 放行
     ];
     let prev9 = vec![
-        (1u32, 1_000_000u32, 0u32, 100_000_000u32),
-        (2u32, 2_000_000u32, 0u32, 2_500_000_000u32),
+        (1u32, 1_000_000u32, 0u32, 100_000_000u32, 0u32),
+        (2u32, 2_000_000u32, 0u32, 2_500_000_000u32, 0u32),
     ];
-    let (di9, du9, _) = net_aggregate(&rows9, &prev9, 1000);
+    let (di9, du9, _, _) = net_aggregate(&rows9, &prev9, 1000);
     assert_eq!(di9, 100_000_000, "E9 slow card clamped, fast card counted: di={di9}");
     assert_eq!(du9, 0, "E9 out: {du9}");
     println!("E9 slow clamped / fast counted: di={di9} du={du9}");
@@ -97,6 +97,71 @@ fn main() {
     let cap_zero = frame_cap(0, 1000);
     assert_eq!(cap_zero, 0, "E10 frame_cap zero-speed: {cap_zero}");
     println!("E10 frame_cap(0) no floor: {cap_zero}");
+
+    // ---- E11–E15：逐卡连续超 cap 帧数（streak）与 unreliable 判定 ----
+
+    // E11 正常帧：增量 ≤ 本卡 cap → 放行，streak=0，unreliable=false。
+    let rows11 = vec![(1u32, 1_100_000u32, 0u32, 100_000_000u32, 0u32)];
+    let prev11 = vec![(1u32, 1_000_000u32, 0u32, 100_000_000u32, 0u32)];
+    let (di11, _, s11, u11) = net_aggregate(&rows11, &prev11, 1000);
+    assert_eq!(di11, 100_000, "E11 normal in: {di11}");
+    assert_eq!(s11[0].4, 0, "E11 streak=0");
+    assert_eq!(u11, false, "E11 unreliable=false");
+    println!("E11 normal frame: di={di11} streak={} unreliable={u11}", s11[0].4);
+
+    // E12 单卡一圈合法回绕：折算值 1,296 ≤ cap → 放行，streak=0，unreliable=false。
+    let rows12 = vec![(1u32, 1_000u32, 0u32, 1_000_000_000u32, 0u32)];
+    let prev12 = vec![(1u32, 4_294_967_000u32, 0u32, 1_000_000_000u32, 0u32)];
+    let (di12, _, s12, u12) = net_aggregate(&rows12, &prev12, 1000);
+    assert_eq!(di12, 1_296, "E12 wrap once: {di12}");
+    assert_eq!(s12[0].4, 0, "E12 streak=0");
+    assert_eq!(u12, false, "E12 unreliable=false");
+    println!("E12 one-wrap: di={di12} streak={} unreliable={u12}", s12[0].4);
+
+    // E13 speed 撒谎·单帧：增量 100M > 本卡 cap 15.625M → 钳 0，streak=1，unreliable=false。
+    let rows13 = vec![(1u32, 101_000_000u32, 0u32, 100_000_000u32, 0u32)];
+    let prev13 = vec![(1u32, 1_000_000u32, 0u32, 100_000_000u32, 0u32)];
+    let (di13, _, s13, u13) = net_aggregate(&rows13, &prev13, 1000);
+    assert_eq!(di13, 0, "E13 single over-cap clamped: di={di13}");
+    assert_eq!(s13[0].4, 1, "E13 streak=1");
+    assert_eq!(u13, false, "E13 unreliable=false");
+    println!("E13 single lie: di={di13} streak={} unreliable={u13}", s13[0].4);
+
+    // E14 连续 3 帧超 cap：第 1、2 帧钳 0（streak 1、2）；第 3 帧 streak=3 放行 100M，unreliable=true。
+    let p14a = vec![(1u32, 1_000_000u32, 0u32, 100_000_000u32, 0u32)];
+    let r14a = vec![(1u32, 101_000_000u32, 0u32, 100_000_000u32, 0u32)];
+    let (d14a, _, s14a, u14a) = net_aggregate(&r14a, &p14a, 1000);
+    assert_eq!(d14a, 0, "E14 frame1 clamped: di={d14a}");
+    assert_eq!(s14a[0].4, 1, "E14 frame1 streak=1");
+    assert_eq!(u14a, false, "E14 frame1 unreliable=false");
+
+    let r14b = vec![(1u32, 201_000_000u32, 0u32, 100_000_000u32, 0u32)];
+    let (d14b, _, s14b, u14b) = net_aggregate(&r14b, &s14a, 1000);
+    assert_eq!(d14b, 0, "E14 frame2 clamped: di={d14b}");
+    assert_eq!(s14b[0].4, 2, "E14 frame2 streak=2");
+    assert_eq!(u14b, false, "E14 frame2 unreliable=false");
+
+    let r14c = vec![(1u32, 301_000_000u32, 0u32, 100_000_000u32, 0u32)];
+    let (d14c, _, s14c, u14c) = net_aggregate(&r14c, &s14b, 1000);
+    assert_eq!(d14c, 100_000_000, "E14 frame3 released: di={d14c}");
+    assert_eq!(s14c[0].4, 3, "E14 frame3 streak=3");
+    assert_eq!(u14c, true, "E14 frame3 unreliable=true");
+    println!("E14 streak 1→2→3, frame3 released di={d14c} unreliable={u14c}");
+
+    // E15 speed=0：小增量 500,000 ≤ 1 MiB 下限兜底放行；下一帧大增量 99.5M 超下限仍钳 0，streak=1。
+    let rows15a = vec![(1u32, 500_000u32, 0u32, 0u32, 0u32)];
+    let prev15a = vec![(1u32, 0u32, 0u32, 0u32, 0u32)];
+    let (di15a, _, s15a, u15a) = net_aggregate(&rows15a, &prev15a, 1000);
+    assert_eq!(di15a, 500_000, "E15 small increment under floor: di={di15a}");
+    assert_eq!(s15a[0].4, 0, "E15 frame1 streak=0");
+    assert_eq!(u15a, false, "E15 unreliable=false");
+
+    let rows15b = vec![(1u32, 100_000_000u32, 0u32, 0u32, 0u32)];
+    let (di15b, _, s15b, u15b) = net_aggregate(&rows15b, &s15a, 1000);
+    assert_eq!(di15b, 0, "E15 big increment over floor clamped: di={di15b}");
+    assert_eq!(s15b[0].4, 1, "E15 frame2 streak=1");
+    assert_eq!(u15b, false, "E15 unreliable=false");
+    println!("E15 zero-speed floor: small=500000 released, big clamped streak={}", s15b[0].4);
 
     println!("ALL NETWRAP CHECKS PASSED");
 }

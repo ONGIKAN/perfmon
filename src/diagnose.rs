@@ -69,3 +69,21 @@ pub fn assemble_diag(
     let header = format!("PerfMon v{version} 诊断信息");
     std::iter::once(header).chain(rows).collect::<Vec<_>>().join("\r\n")
 }
+
+/// 带网络不可信痕迹的诊断文本。
+///
+/// `net_unreliable == false` 时逐字节等于 `assemble_diag` 的四参结果；为 `true` 时在末尾追加
+/// 一行「网络速率：不可信…」，仍不带尾随换行。
+pub fn assemble_diag_with_net(
+    version: &str,
+    awareness: Option<u32>,
+    dpi: Option<u32>,
+    interval_ms: u32,
+    net_unreliable: bool,
+) -> String {
+    let mut base = assemble_diag(version, awareness, dpi, interval_ms);
+    if net_unreliable {
+        base.push_str("\r\n网络速率：不可信（有网卡连续 3 帧超出链路速率上限，已按实测放行）");
+    }
+    base
+}

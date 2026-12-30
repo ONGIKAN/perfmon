@@ -77,6 +77,8 @@ struct App {
     autostart_failed: bool,
     /// 上次 tip 文案采用的失败态，用于检测配置失败标志翻转后即时刷新。
     tip_failed: bool,
+    /// 上一帧的网络速率不可信标志；仅用于 false→true 翻转沿当帧留一条日志，不写进 ini。
+    net_unreliable_prev: bool,
 }
 
 impl App {
@@ -211,11 +213,12 @@ impl App {
                 MessageBoxW(self.hwnd, text.as_ptr(), cap.as_ptr(), MB_OK | MB_ICONINFORMATION);
             },
             ID_DIAG_COPY => unsafe {
-                let text = diagnose::assemble_diag(
+                let text = diagnose::assemble_diag_with_net(
                     env!("CARGO_PKG_VERSION"),
                     process_dpi_awareness(),
                     window_dpi(self.hwnd),
                     self.opts.interval_ms,
+                    self.metrics.net_unreliable,
                 );
                 if !copy_diag_to_clipboard(self.hwnd, &text) {
                     log_config_failure("剪贴板写入失败（OpenClipboard/SetClipboardData 未成功）");
@@ -236,6 +239,11 @@ impl App {
         let every = (3000 / self.opts.interval_ms.max(1)).max(1);
         let collect = self.tick % every == 0 || self.tick == 1;
         self.metrics = self.sampler.sample(collect, self.opts.gpu, self.opts.disk_io);
+        // 网络速率不可信 false→true 翻转沿当帧留一条日志；恢复 false 后再次越界可再写一条，不每帧重复。
+        if self.metrics.net_unreliable && !self.net_unreliable_prev {
+            log_config_failure("网络速率不可信：某网卡连续 3 帧超出链路速率上限，已放开钳制按实测计");
+        }
+        self.net_unreliable_prev = self.metrics.net_unreliable;
         self.redraw();
         // 失败态翻转当帧即刷新 tip；其余帧仍按 10 tick 批量更新。
         if should_refresh_tip(self.config_failed, self.tip_failed, self.tick) {
@@ -895,6 +903,7 @@ fn main() {
             config_failed: false,
             autostart_failed: false,
             tip_failed: false,
+            net_unreliable_prev: false,
         });
         APP_PTR = Box::into_raw(app_box);
 

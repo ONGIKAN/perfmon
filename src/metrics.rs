@@ -110,6 +110,7 @@ pub struct Metrics {
     pub net_session_up: u64,
     pub net_if_count: usize,
     pub net_link_bps: u64,
+    pub net_unreliable: bool,
     pub gpu: Option<GpuInfo>,
     pub processes: Vec<ProcInfo>,
     pub proc_count: u32,
@@ -499,7 +500,7 @@ fn query_network_totals() -> Option<(Vec<crate::netwrap::NetRow>, usize, u64)> {
             let pair = (r.dwInOctets, r.dwOutOctets);
             if pair != (0, 0) && !seen.contains(&pair) {
                 seen.push(pair);
-                rows.push((r.dwIndex, r.dwInOctets, r.dwOutOctets, r.dwSpeed));
+                rows.push((r.dwIndex, r.dwInOctets, r.dwOutOctets, r.dwSpeed, 0));
             }
         }
         Some((rows, cnt, link))
@@ -515,7 +516,7 @@ pub struct Sampler {
     prev_cpu: Option<Vec<(u64, u64, u64)>>,
     prev_procs: HashMap<u32, ProcPrev>,
     proc_wall: u64,
-    prev_net: Option<Vec<crate::netwrap::NetRow>>, // (dwIndex, in, out, speed)
+    prev_net: Option<Vec<crate::netwrap::NetRow>>, // (dwIndex, in, out, speed, streak)
     prev_net_tick: u64,
     prev_disk: Option<(u64, u64)>,
     prev_disk_tick: u64,
@@ -914,7 +915,7 @@ impl Sampler {
             let dt = wall.saturating_sub(self.prev_net_tick).max(1);
             // 逐卡 cap 在 net_aggregate 内按本卡 dwSpeed 折算（1 MiB 下限兜底），见 netwrap::frame_cap。
             let prev = self.prev_net.as_deref().unwrap_or(&[]);
-            let (di, du, stored) = crate::netwrap::net_aggregate(&rows, prev, dt);
+            let (di, du, stored, unreliable) = crate::netwrap::net_aggregate(&rows, prev, dt);
             if self.prev_net.is_some() {
                 let dd = di.saturating_mul(1000) / dt;
                 let du_bps = du.saturating_mul(1000) / dt;
@@ -925,6 +926,7 @@ impl Sampler {
             }
             m.net_if_count = cnt;
             m.net_link_bps = link;
+            m.net_unreliable = unreliable;
             self.prev_net = Some(stored);
             self.prev_net_tick = wall;
         }

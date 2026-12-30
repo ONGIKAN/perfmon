@@ -1,5 +1,58 @@
 # Changelog
 
+## v1.0.17 — 2026-12-31
+
+**收掉 `dwSpeed` 误钳这条欠账：网卡速率被报错时，真实流量不再被吞成 0。**
+
+### 判断链（先写清楚，再动手）
+
+逐卡 `wrapping_sub` 之后仍超 cap，单帧读数里能看见的只有 `cur / prev / dwSpeed / dt` 四个量。逐条核过：速率误报偏小（驱动把快链路报成慢速率，官方 `MIB_IFROW` 页 Remarks 也承认 `dwSpeed` 对高速接口可能不正确）、计数器复位/接口 flap、合法一圈回绕被低速率连带误钳、虚拟/隧道/WWAN 计数口径、别名重复计数——**这几种在单帧上不可区分**。已排除：单位换算（`bps·dt_ms/1000/8` 与官方 bps 口径双向核对）、采样间隔滞后（`dt` 偏大时 cap 同步变大，方向是少钳）、首帧无基线（不产生钳制）。单帧跨两圈（`wrapping_sub` 只给模 2^32 小差值）本轮仍不防护，沿用 v1.0.16 口径。
+
+**结论：唯一能把「速率撒谎」与「复位/跳变」分开的证据是「连续多帧同卡超 cap 且计数单调」。** 所以单帧即放行的方案被否——那会把复位帧的大差值放进会话累计，重开 v1.0.11 修掉、E7/E9 守着的虚高跳变。
+
+### 改了什么
+
+- `src/netwrap.rs`：新增 `pub const UNRELIABLE_STREAK: u32 = 3;`；`NetRow` 由四元组扩为 `(dwIndex, in, out, speed, streak)`；`net_aggregate` 返回 `(di, du, stored, unreliable)`。规则：本卡任一方向 `> cap` → `streak+1`（饱和加），两方向均未超 → 清零；`streak < 3` 超 cap 方向仍钳 0，`streak >= 3` 该卡超 cap 方向按实测放行，`unreliable = 任一卡达门槛`。`frame_cap` / `wrap_delta_u32` 签名与语义零改动；1 MiB/帧下限保留；不跨卡借额度（E9 口径不变）。
+- `src/metrics.rs`：`Metrics` 新增 additive `pub net_unreliable: bool`；行表补第五元组初值 0；解包四元组并赋值。streak 只随 `prev_net` 表回存，不进 ini、不进持久化。
+- `src/diagnose.rs`：新增 `assemble_diag_with_net(version, awareness, dpi, interval_ms, net_unreliable)`；`net_unreliable == false` 时逐字节等于 `assemble_diag` 四参结果，为 `true` 时在末尾追加一行 `网络速率：不可信（有网卡连续 3 帧超出链路速率上限，已按实测放行）`，仍不带尾随换行。`assemble_diag` 本体一行未改。
+- `src/main.rs`：「复制诊断信息」改调新函数；`net_unreliable` 由 false 变 true 的**翻转沿**写一条 `log_config_failure("网络速率不可信：…")`，不每帧写；恢复后再越界可再写一条。
+- 未新增 Win32 API、未改 `winapi.rs` / `MIB_IFROW` 布局、无新 crate 依赖、无后台线程。
+
+### 怎么验证
+
+三条 harness 全跑、退出码 0：
+- `bash tools/netwrap_checks/run.sh` → 0（E1–E10 原有 14 条 `assert_eq!` 数值断言一条未改，仅补五元组字面量与解包）
+- `bash tools/diag_checks/run.sh` → 0（A1–A8 六个 formatter 断言未动）
+- `bash tools/dpi_checks/run.sh` → 0（回归）
+
+断言计数（按**宏调用数**，不是 `grep -c` 行数）：`assert_eq!` 14 → 38、`assert!` 0 → 0（netwrap）；`assert_eq!` 15 → 20、`assert!` 30 → 35（diag）。合计 **59 → 93（+34）**。
+
+新增覆盖五种输入：E11 正常帧（放行/streak=0/不可信 false）、E12 单卡一圈回绕（放行/streak=0）、E13 speed 撒谎单帧（钳 0/streak=1/false）、E14 连续 3 帧超 cap（前两帧钳 0、第 3 帧放行 12 MB/帧、streak=3、true）、E15 `dwSpeed == 0`（小增量走 1 MiB 兜底放行 / 大增量钳 0、streak=1）。diag 侧两组：false 逐字节等于 base（6 行 5 个 CR-LF、无尾随换行）；true 等于 base + 条件行（首行标识不变、6→7 行、6 个 CR-LF、无尾随换行）。
+
+我另写了独立探针（不依赖 harness 断言）复跑边界：三帧后第 3、4 帧均放行 12 MB、恢复帧 streak 归 0 且不可信回落 false；单方向越界时只有越界方向放行、另一方向照常 500 B；`speed=0` 且大增量仍钳 0；快慢卡并存时不借额度。
+
+`cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出 0，0 warning。
+`cargo build --release --target x86_64-pc-windows-gnu` → 退出 0，`corrupt .drectve at end of def file` 为 mingw 基线噪声。产物 **367,104 字节**，sha256 `69c74626e0010e34663a641311e72f18c1efc90a6ae5e9d068f7274171dec2b7`（本机构建不可字节复现，同尺寸两次构建哈希不同）。
+
+节级（虚拟大小，对 v1.0.16 资产 `objdump -h`）：`.text` `0x475f8 → 0x47778`（**+384**）、`.rdata` `0x9db0 → 0x9e70`（**+192**，新增文案与条件拼接）、`.pdata` `0x19d4 → 0x19ec`（**+24**）、`.xdata` `0x3100 → 0x3110`（**+16**）；`.idata` / `.reloc` / `.data` / `.bss` / `.CRT` / `.tls` 不变。虚拟合计 **+616**，文件 **+1,024**（差在 512 字节文件对齐）。**注意**：这是把 `Cargo.toml` 改成 1.0.17 之后重建的产物；改版本号前开发那次构建是 367,104 字节、哈希不同。发布数字以上面这组为准。
+
+### 行为边界
+
+- 前两帧超 cap 仍钳 0：复位/跳变帧不会因为这一版流进会话累计。
+- 达门槛后放行的差值可能很大（例如 12 MB/帧）；这是「速率不可信，按实测计」的代价，诊断行与日志会同时留痕。
+- 不可信状态按卡独立维护；单卡恢复（某帧不再超 cap）后自动回落，不粘住。
+- `net_unreliable` 当前只进数据结构与剪贴板条件行，菜单灰项（五条）与 UI 文案不变。
+
+### 本轮没验证什么
+
+- **真机 speed 撒谎场景无法在 Linux host 复现**：驱动误报 `dwSpeed`、真实协商速率、连续超 cap 的帧分布一条都观测不到；E13/E14 的真机对应行为未验。
+- **门槛 N=3 的真机合理性未验**：定时器抖动、休眠唤醒、接口 flap 下连续超 cap 的真实频率未采集，阈值可能需要真机样本后回调。
+- `net_unreliable` 的界面呈现（菜单勾选、tooltip、曲线标注）未做。
+- 剪贴板条件行在 Windows 真机记事本/浏览器/聊天窗里的 UTF-16 完整性与 CR-LF 呈现未验；翻转沿日志是否真的落到 `%TEMP%/perfmon_panic.log` 未验。
+- 不跑 `cargo test`：crate 无 `#[cfg(test)]`，不声称单测通过。
+- 64 位计数器迁移（`GetIfTable2` / `MIB_IF_ROW2`）继续顺延。
+- 既有未验项延续：逐接口配对、别名去重、`dwSpeed` 读数稳定性、误钳在真实网卡上是否出现。
+
 ## v1.0.16 — 2026-12-30
 
 > **未验证说明**：全部验证仍在 Linux host（纯函数 harness + clippy + 交叉编译）。**没有 Windows 真机**：点「复制诊断信息」之后能不能真的粘出中文、CR-LF 在记事本里是不是三行、剪贴板被别的程序占着时是不是安静地失败，都没看过。下面只保证「代码路径按 MS 文档的所有权规则写」和「拼装结果在 harness 里被断言」，不保证真机行为。

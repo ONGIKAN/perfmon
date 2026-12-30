@@ -13,7 +13,8 @@ mod diagnose {
     include!("../../src/diagnose.rs");
 }
 use diagnose::{
-    assemble_diag, format_awareness, format_dpi, format_interval, format_target, format_version,
+    assemble_diag, assemble_diag_with_net, format_awareness, format_dpi, format_interval,
+    format_target, format_version,
 };
 
 fn main() {
@@ -124,6 +125,27 @@ fn main() {
     let a8 = assemble_diag("1.0.16", None, None, 1000);
     assert!(a8.contains("PerfMon v1.0.16 诊断信息"), "got {a8}");
     println!("A8 version header matches input");
+
+    // ---- assemble_diag_with_net：网络不可信条件行 ----
+
+    // net=false：逐字节等于 assemble_diag 四参结果（CR-LF 与末行无空行口径一致）。
+    let base = assemble_diag("1.0.16", Some(2), Some(144), 1000);
+    let off = assemble_diag_with_net("1.0.16", Some(2), Some(144), 1000, false);
+    assert_eq!(off, base, "net=false 逐字节等于 base");
+    assert_eq!(base.split("\r\n").count(), 6, "base 仍 6 行");
+    assert!(!off.ends_with("\r"), "off trailing CR");
+    assert!(!off.ends_with("\n"), "off trailing LF");
+
+    // net=true：末尾追加一条网络不可信行；首行标识不变，行数 6 → 7，末行不带尾随换行。
+    let net_line = "网络速率：不可信（有网卡连续 3 帧超出链路速率上限，已按实测放行）";
+    let on = assemble_diag_with_net("1.0.16", Some(2), Some(144), 1000, true);
+    assert_eq!(on, format!("{base}\r\n{net_line}"), "net=true 追加条件行");
+    assert!(on.starts_with("PerfMon v1.0.16 诊断信息"), "got {on}");
+    assert_eq!(on.split("\r\n").count(), 7, "on 7 行");
+    assert_eq!(on.matches("\r\n").count(), 6, "on 6 个 CR-LF");
+    assert!(!on.ends_with("\r"), "on trailing CR");
+    assert!(!on.ends_with("\n"), "on trailing LF");
+    println!("assemble_diag_with_net on:\n{on}");
 
     println!("ALL DIAG CHECKS PASSED");
 }
