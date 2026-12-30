@@ -34,7 +34,7 @@
 `cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出 0，0 warning。
 `cargo build --release --target x86_64-pc-windows-gnu` → 退出 0，`corrupt .drectve at end of def file` 为 mingw 基线噪声。产物 **367,104 字节**，sha256 `69c74626e0010e34663a641311e72f18c1efc90a6ae5e9d068f7274171dec2b7`（本机构建不可字节复现，同尺寸两次构建哈希不同）。
 
-节级（虚拟大小，对 v1.0.16 资产 `objdump -h`）：`.text` `0x475f8 → 0x47778`（**+384**）、`.rdata` `0x9db0 → 0x9e70`（**+192**，新增文案与条件拼接）、`.pdata` `0x19d4 → 0x19ec`（**+24**）、`.xdata` `0x3100 → 0x3110`（**+16**）；`.idata` / `.reloc` / `.data` / `.bss` / `.CRT` / `.tls` 不变。虚拟合计 **+616**，文件 **+1,024**（差在 512 字节文件对齐）。**注意**：这是把 `Cargo.toml` 改成 1.0.17 之后重建的产物；改版本号前开发那次构建是 367,104 字节、哈希不同。发布数字以上面这组为准。
+节级（虚拟大小，对 v1.0.16 资产 `objdump -h`）：`.text` `0x475f8 → 0x47778`（**+384**）、`.rdata` `0x9db0 → 0x9e70`（**+192**，新增文案与条件拼接）、`.pdata` `0x19d4 → 0x19ec`（**+24**）、`.xdata` `0x3100 → 0x3110`（**+16**）；`.idata` / `.reloc` / `.data` / `.bss` / `.CRT` / `.tls` 不变。虚拟合计 **+616**，文件 **+1,024**（差在 512 字节文件对齐）。**注意**：这是把 `Cargo.toml` 改成 1.0.17 之后重建的产物（改版本号前后字节不同，发布数字以上面这组为准）。
 
 ### 行为边界
 
