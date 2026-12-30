@@ -32,15 +32,15 @@
     <section class="hero" id="hero">
       <div class="hero-copy">
         <p class="eyebrow"><span class="dot"></span>Windows · 悬浮性能监控器</p>
-        <p class="version-badge">v1.0.16</p>
+        <p class="version-badge">v1.0.17</p>
         <h1>零依赖的系统<br />性能监控器</h1>
         <p class="lede">
-          单个约 <span class="num">358 KiB</span>（Release 实测 357.5 KiB）的 exe，无渲染循环、无后台线程、无第三方库；
+          单个约 <span class="num">358.5 KiB</span>（Release 实测 367,104 字节）的 exe，无渲染循环、无后台线程、无第三方库；
           双击运行，无需安装。
         </p>
         <ul class="hero-meta" aria-label="核心特性">
           <li>零依赖</li>
-          <li>~353 KiB（361,472 字节）</li>
+          <li>358.5 KiB（367,104 字节）</li>
           <li>无后台线程</li>
           <li>无渲染循环</li>
           <li>无需安装</li>
@@ -202,6 +202,20 @@
         <h2>版本记录</h2>
       </div>
       <div class="release-list">
+        <article class="release">
+          <div class="release-head">
+            <span class="release-ver">v1.0.17</span>
+            <span class="release-date">2026-12-31</span>
+          </div>
+          <ul>
+            <li>欠了好几轮的<b>「网卡速率被报错、真实流量被吞成 0」</b>修掉了。原来每张卡的上限按 <span class="mono">dwSpeed</span> 折算，兜底 1 MiB/帧；驱动把 100 Mbps 的卡报成 5 Mbps 时，正常帧的字节数超过上限，增量被钳成 0——用户看到的是掉数据，比回绕更糟。</li>
+            <li>先把判断链写清楚再动手：单帧超上限在「速率误报、计数器复位/接口 flap、合法一圈回绕被低速连带误钳、虚拟/WWAN 计数口径」之间<b>不可区分</b>；已排除单位换算、采样间隔滞后、首帧无基线。唯一能分开的证据是<b>连续多帧同卡超上限且计数单调</b>。所以「单帧即放行」被否——那会把复位帧的大差值放进会话累计，重开上一版之前修掉的虚高跳变。</li>
+            <li>本版规则：逐卡维护「连续超上限帧数」，<b>连续 3 帧</b>才判该卡速率不可信并放行实测差值，单帧偶发仍按回绕钳 0；某帧不再超上限就清零回落，不粘住。1 MiB/帧下限保留、不跨卡借额度。</li>
+            <li><b>留痕</b>：判为不可信后，「复制诊断信息」粘出来的文本会多一行「网络速率：不可信（有网卡连续 3 帧超出链路速率上限，已按实测放行）」；同时翻转沿往 <span class="mono">%TEMP%\perfmon_panic.log</span> 写一条日志，<b>只在翻转时写一次，不每帧刷</b>。菜单五个灰项与界面文案不变。</li>
+            <li>harness 补五种输入：正常帧、单卡一圈回绕、速率撒谎单帧（钳 0）、连续 3 帧超上限（第 3 帧放行、标记不可信）、<span class="mono">dwSpeed == 0</span> 小增量走兜底 / 大增量仍钳；诊断侧补两组（不可信 false 时逐字节等于原文本、true 时多一行且首行不变）。<span class="mono">assert!</span>/<span class="mono">assert_eq!</span> 宏调用合计 59→93。</li>
+            <li>单文件 367,104 字节（358.5 KiB），比上一版 +1,024；<span class="mono">.text</span> +384、<span class="mono">.rdata</span> +192、<span class="mono">.pdata</span> +24、<span class="mono">.xdata</span> +16（虚拟合计 +616，文件 +1,024，差在 512 字节文件对齐）。<b>Windows 真机未验证</b>：驱动误报速率、连续超上限的真实帧分布、粘贴文本的 UTF-16 与 CR-LF 呈现、日志是否真的落到 <span class="mono">%TEMP%</span> 都没看过；门槛 3 帧的真机合理性也没样本。</li>
+          </ul>
+        </article>
         <article class="release">
           <div class="release-head">
             <span class="release-ver">v1.0.16</span>
