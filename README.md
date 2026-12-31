@@ -1,6 +1,6 @@
 # PerfMon
 
-**零依赖的 Windows 悬浮系统性能监控器** — 单个 exe，约 358.5 KiB（Release 构建实测 367,104 字节），无渲染循环、无后台线程、无第三方库。
+**零依赖的 Windows 悬浮系统性能监控器** — 单个 exe，约 359.5 KiB（Release 构建实测 368,128 字节），无渲染循环、无后台线程、无第三方库。
 
 <img src="docs/screenshot.png" width="360" alt="PerfMon 截图">
 
@@ -60,7 +60,7 @@ cd perfmon
 cargo build --release
 ```
 
-产物：`target/release/perfmon.exe`（`Cargo.toml` 中已启用 `opt-level="z"`、LTO、strip，实测 367,104 字节 / 约 358.5 KiB）。
+产物：`target/release/perfmon.exe`（`Cargo.toml` 中已启用 `opt-level="z"`、LTO、strip，实测 368,128 字节 / 约 359.5 KiB）。
 
 ## 兼容性
 

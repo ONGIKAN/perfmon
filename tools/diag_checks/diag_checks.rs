@@ -13,8 +13,8 @@ mod diagnose {
     include!("../../src/diagnose.rs");
 }
 use diagnose::{
-    assemble_diag, assemble_diag_with_net, format_awareness, format_dpi, format_interval,
-    format_target, format_version,
+    assemble_diag, assemble_diag_with_net, compact_suffix, format_awareness, format_dpi,
+    format_interval, format_target, format_version, net_unreliable_line, NET_CELL_FIXED_CHARS,
 };
 
 fn main() {
@@ -146,6 +146,61 @@ fn main() {
     assert!(!on.ends_with("\r"), "on trailing CR");
     assert!(!on.ends_with("\n"), "on trailing LF");
     println!("assemble_diag_with_net on:\n{on}");
+
+    // ---- net_unreliable_line / compact_suffix：主界面条件行与紧凑后缀 ----
+
+    // P1 正常态：false → None，不画条件行。
+    assert_eq!(net_unreliable_line(false), None);
+    println!("net_unreliable_line(false) = None");
+
+    // P2 不可信态：true → 固定静态文案。
+    const LINE_TEXT: &str = "速率不可信：已按实测计";
+    assert_eq!(net_unreliable_line(true), Some(LINE_TEXT));
+    println!("net_unreliable_line(true) = Some({LINE_TEXT})");
+
+    // P3 翻转沿序列：false→true→false→true 逐帧过函数，输出序列全等（纯函数无状态）。
+    let flip_seq: Vec<Option<&str>> = [false, true, false, true].map(net_unreliable_line).to_vec();
+    let flip_expect: Vec<Option<&str>> = [None, Some(LINE_TEXT), None, Some(LINE_TEXT)].to_vec();
+    assert_eq!(flip_seq, flip_expect, "翻转沿序列不一致");
+    println!("flip sequence false→true→false→true = {flip_seq:?}");
+
+    // P4 速率为 0：0 B/s 走既有 fmt_rate 产物，大预算下后缀照常出现。
+    assert_eq!(compact_suffix(true, "0 B/s", "0 B/s", 100), " · 不可信");
+    // false 态：后缀恒为空，不改变既有拼接。
+    assert_eq!(compact_suffix(false, "12.3 MB/s", "4.2 MB/s", 100), "");
+    // 预算内：后缀出现。
+    assert_eq!(compact_suffix(true, "12.3 MB/s", "4.2 MB/s", 100), " · 不可信");
+
+    // P5 极长数值装不下：返回空串（不撑破列宽，省略号不把标记吃掉）。
+    let long_down = "1234567890 MB/s";
+    let long_up = "1234567890 MB/s";
+    assert_eq!(compact_suffix(true, long_down, long_up, 10), "", "超长串应被预算拒绝");
+    println!("compact_suffix 超长串小预算 = 空串");
+
+    // P6 后缀常量字符长度：` · 不可信` = 前导空格 + 中点 + 分隔空格 + 3 个 CJK 字 = 6。
+    assert_eq!(" · 不可信".chars().count(), 6);
+    // P6b 固定字符常数与真实模板 `↓ {}   ↑ {}` 绑死：谁改模板忘改常数，本条立刻红。
+    assert_eq!(
+        format!("↓ {}   ↑ {}", "", "").chars().count(),
+        NET_CELL_FIXED_CHARS
+    );
+    println!("NET_CELL_FIXED_CHARS = {NET_CELL_FIXED_CHARS}");
+
+    // P7 条件行文案长度上限：固定文案不随速率增长，字符数 ≤ 14。
+    assert!(LINE_TEXT.chars().count() <= 14, "line text too long: {}", LINE_TEXT.chars().count());
+
+    // P8 边界精确卡值：`down="a", up="a"` → used = 1 + 7 + 1 + 6（后缀字符数）= 15。
+    // used == budget（15）→ 出后缀；budget = used − 1（14）→ 超 1 字符，出空串。
+    const SUFFIX_CHARS: usize = 6;
+    const BOUND_USED: usize = 1 + NET_CELL_FIXED_CHARS + 1 + SUFFIX_CHARS;
+    assert_eq!(compact_suffix(true, "a", "a", BOUND_USED), " · 不可信", "used==budget 应出后缀");
+    assert_eq!(compact_suffix(true, "a", "a", BOUND_USED - 1), "", "used=budget+1 应出空串");
+    println!("boundary used={BOUND_USED}: budget={BOUND_USED} 出后缀, budget={} 出空串", BOUND_USED - 1);
+    println!(
+        "suffix chars={}, line chars={}",
+        " · 不可信".chars().count(),
+        LINE_TEXT.chars().count()
+    );
 
     println!("ALL DIAG CHECKS PASSED");
 }

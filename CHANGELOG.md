@@ -1,5 +1,52 @@
 # Changelog
 
+## v1.0.18 — 2027-01-01
+
+**把「速率不可信」从剪贴板里搬到主界面：数字照旧给，但旁边明确告诉你这条速率不可信。**
+
+v1.0.17 修的 `dwSpeed` 误钳，只在「复制诊断信息」的文本里留了痕迹。可它影响的恰恰是主界面上那个实时速率数字——用户看到的是被实测放行的值，屏幕上却没有任何提示说这张卡的速率可能不准。本轮只动呈现层，采样、聚合、钳制一行没碰。
+
+### 判断链（为什么选这条呈现路径）
+
+逐个候选核过：
+
+- **速率数字后加标记（否决）**：大数字行是双列布局（下行左对齐、上行右对齐，各占 `cw/2`），左对齐列的后缀跟在数字后面，速率一长后缀自己先被 `DT_END_ELLIPSIS` 裁掉，标记反而先消失；两个方向的可信性又是按卡按方向独立维护的，两列各打一个标记语义冗余、只打一列又误导。
+- **区段标题右栏括注（否决）**：右栏已经是「链路速率 · n 接口」，半宽、F_TINY、右对齐，没有加高缓冲，同型裁切风险。
+- **仅不可信时出现的全宽条件行（采用）**：全宽 `cw`、文案短、截断压力最小，不动既有双列速率行与标题行；false 当帧不画、不占高度，高度由 `self.y` 自然累加，`used_h` 表达式一行没改。
+- **紧凑模式**：紧凑体是一个四元组列表循环，插行要改 tuple 形状、改动面大，所以在网络行 value 串尾追纯文本后缀 ` · 不可信`。后缀**只有装得下才出**：按字符预算算，装不下就返回空串——宁可不出标记，也不让省略号把标记吃掉。
+
+### 改了什么
+
+- `src/diagnose.rs`：新增两个纯函数 + 一个常数，不碰 FFI、不读全局、不读时钟、`'static` 常量串零堆分配：
+  - `net_unreliable_line(bool) -> Option<&'static str>`：false 返回 `None`（不画该行、不占高度），true 返回固定文案 `速率不可信：已按实测计`。
+  - `compact_suffix(bool, down_text, up_text, budget_chars) -> &'static str`：false 或装不下返回 `""`，否则 ` · 不可信`。
+  - `pub const NET_CELL_FIXED_CHARS: usize = 7`：紧凑行模板 `↓ {}   ↑ {}` 里的固定字符数（`↓` + 前导空格 + 3 个间隔空格 + `↑` + 尾空格）。harness 里有一条把常数与真实 `format!` 模板绑死的断言，谁改模板忘改常数立刻红。
+- `src/ui.rs`：`Render` 新增 `net_line: Option<&'static str>`，`Render::new` 初始化为 `None`；完整模式在会话累计行之后、分隔线之前，`net_line` 为 `Some` 才画（`F_SMALL` + `SUB` 灰字，行高 `px(18)`）。**只在 `m.net_unreliable` 翻转沿重算缓存**，稳定态复用静态串，`Render` 随 DPI 重建时缓存自动归 `None`、首帧重算一次。紧凑模式把 `fmt_rate` 提到循环外算两次后拼一次 `format!`，分配次数与原来「在 `format!` 里直接调两次」完全一致（2 次格式化 + 1 次拼接 = 3 次分配），后缀选择本身只做两次 `chars().count()` 与一次整数比较、零分配。
+- `tools/diag_checks/diag_checks.rs`：新增 12 条宏断言（7 类输入 + 模板绑死 + 边界两侧）。
+- **红线**：`src/netwrap.rs`、`src/metrics.rs`、`src/main.rs`、`src/winapi.rs`、`src/dpi.rs` 零改动；`ui.rs:850` 的 `used_h` 表达式未改；不新增 FFI、无新依赖、无后台线程、不动 ini / 注册表 / 菜单项。
+
+### 怎么验证
+
+三条 harness 独立进程各跑，退出码全 0：
+- `bash tools/netwrap_checks/run.sh` → 0（E1–E15 一条未改）
+- `bash tools/diag_checks/run.sh` → 0
+- `bash tools/dpi_checks/run.sh` → 0（回归）
+
+断言计数（按**宏调用数**，`assert!` 与 `assert_eq!` 分开���后相加，不是 `grep -c` 行数）：diag `assert_eq!` 20 → 31、`assert!` 35 → 36；netwrap `assert_eq!` 38 → 38、`assert!` 0 → 0。合计 **93 → 105（+12）**。
+
+新增覆盖：P1 `false → None`；P2 `true → Some(固定文案)`；P3 翻转沿序列 `false→true→false→true` 输出全等；P4 速率为 0（`"0 B/s"`）大预算仍出后缀、`false` 出空串；P5 极长速率串 + 小预算 → 空串（不撑破列宽的正面证据）；P6 后缀字符数 `== 6`；P7 文案字符数 `<= 14`（实测 11）；P8 模板绑死 `format!("↓ {}   ↑ {}", "", "")` 字符数 `== NET_CELL_FIXED_CHARS`；P9/P10 边界 `used == budget` 出后缀、`used == budget + 1` 出空串。
+
+紧凑模式字符预算（`col = cw − px(50)`，`per = px(9.5)` 粗估）：96 DPI 100% → 28 字符；120 DPI 125% → 29；144 DPI 150% → 30；192 DPI 200% → 29。**这是估算预算，不是精确像素**，注释里已写明。
+
+`cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings` → 退出 0，0 warning。
+`cargo build --release --target x86_64-pc-windows-gnu` → 退出 0，唯一一条 `corrupt .drectve at end of def file` 是 mingw 基线噪声（`#[warn(linker_messages)]`），不是 Rust 警告。产物 **368,128 字节**（约 359.5 KiB），sha256 `ec880c6bea8af9f34ae58aa9a6d493fb436cb9921c3d77e00837df9077990a92`。**本机构建不可字节复现**：我实测过——同一批源码、同一个版本号连构两次，尺寸都是 368,128 字节，但 sha256 不同（PE 头里有时间戳/校验和，第二次构建 `385f84a2…` 与第一次 `ec880c6b…` 差在第 137 字节）。所以发布资产取的是**第一次 bump 后构建的那份**（`ec880c6b…`），与上面报的数字同一份文件。
+
+### 行为边界与未验证
+
+- 条件行只在 `net_unreliable == true` 的帧出现，窗口高度随之 +18/+22/+27/+36 px（100/125/150/200%）；不可信状态持续期间不动，恢复后当帧缩回。若真机观感抖动明显，备选是把该行改成常驻（false 时显示「速率正常」），但那会改动稳定态高度，本轮不做。
+- **host Linux 无法验证**（如实列）：① 条件行/后缀在真机的实际像素宽度、基线对齐、颜色观感；② 四档 DPI 下字符预算的真实命中率——`px(9.5)` 是混合中英文平均 advance 的粗估，不是 `GetTextExtentPoint32W` 实测；③ 条件行出现/消失时分层窗口高度伸缩是否闪烁或有边缘残留；④ YaHei UI 缺字回退到哪个字体、MiSans 环境下的混排；⑤ `net_unreliable == true` 的真实触发场景（速率撒谎 / 连续 3 帧超 cap）无法在 host 复现，只能真机人为构造；⑥ 紧凑模式后缀若仍被 `DT_END_ELLIPSIS` 裁切，降级口径是紧凑模式不打标、只保留完整模式条件行——这个降级尚未实施，也没在真机确认是否需要。
+- 未调用 `GetTextExtentPoint32W` 做精确字宽测量，未新增 FFI；不声称排版在任何 DPI / 字体下都成立。
+
 ## v1.0.17 — 2026-12-31
 
 **收掉 `dwSpeed` 误钳这条欠账：网卡速率被报错时，真实流量不再被吞成 0。**

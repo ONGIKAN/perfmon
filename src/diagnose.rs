@@ -87,3 +87,44 @@ pub fn assemble_diag_with_net(
     }
     base
 }
+
+/// 完整模式网络区段条件提示行（主界面全宽单行）。
+///
+/// `net_unreliable == false` → `None`：不画该行、不占高度；`true` → 固定静态文案。
+/// 纯函数：不碰 FFI / 全局状态 / 时钟，输出 `'static` 常量串。
+pub fn net_unreliable_line(net_unreliable: bool) -> Option<&'static str> {
+    if net_unreliable {
+        Some("速率不可信：已按实测计")
+    } else {
+        None
+    }
+}
+
+/// 紧凑行 value 模板 `↓ {}   ↑ {}` 里的固定字符数：`↓` + 前导空格 + 3 个间隔空格 + `↑` +
+/// 尾空格，共 7 个字符。与 `ui.rs` `compact_body` 的 `format!` 模板绑死；harness 有对应断言。
+pub const NET_CELL_FIXED_CHARS: usize = 7;
+
+/// 紧凑模式网络行 value 尾缀；按字符预算决定放不放得下。
+///
+/// - `false` → `""`：不改变既有拼接。
+/// - `true` 且 `down.chars() + NET_CELL_FIXED_CHARS + up.chars() + suffix.chars() <= budget_chars`
+///   → `" · 不可信"`；装不下返回 `""`：宁可不出标记，也不让 `DT_END_ELLIPSIS` 省略号把标记吃掉。
+///
+/// 只对调用方已格式化好的 `down_text` / `up_text` 数字符数，不重新格式化、不堆分配。
+pub fn compact_suffix(
+    net_unreliable: bool,
+    down_text: &str,
+    up_text: &str,
+    budget_chars: usize,
+) -> &'static str {
+    const SUFFIX: &str = " · 不可信";
+    if !net_unreliable {
+        return "";
+    }
+    let used = down_text.chars().count() + NET_CELL_FIXED_CHARS + up_text.chars().count() + SUFFIX.chars().count();
+    if used <= budget_chars {
+        SUFFIX
+    } else {
+        ""
+    }
+}

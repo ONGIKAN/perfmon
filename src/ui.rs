@@ -3,6 +3,7 @@
 //! No per-frame compositor work, no animation loop, no GPU context.
 #![allow(dead_code)]
 
+use crate::diagnose::{compact_suffix, net_unreliable_line};
 use crate::metrics::{fmt_bytes, fmt_rate, fmt_uptime, Metrics, HISTORY};
 use crate::winapi::*;
 use std::ffi::c_void;
@@ -181,6 +182,8 @@ pub struct Render {
     y: i32,
     pad: i32,
     cw: i32,
+    /// 完整模式条件行缓存：只在 `m.net_unreliable` 翻转沿重算，稳定态复用静态串。
+    net_line: Option<&'static str>,
 }
 
 impl Render {
@@ -233,6 +236,7 @@ impl Render {
                 y: 0,
                 pad: px(14.0),
                 cw: w - px(28.0),
+                net_line: None,
             })
         }
     }
@@ -248,6 +252,19 @@ impl Render {
 
     fn px(&self, v: f32) -> i32 {
         (v * self.scale).round() as i32
+    }
+
+    /// 紧凑模式 value 列可容纳的字符数（估算阈值，非精确像素）。
+    ///
+    /// 字符宽度按 `px(9.5)` 粗估（F_MID 13px 字号下混合中英文的平均 advance）；
+    /// 字符宽度为估算、真机未验。四档 DPI 实算预算（`col = cw − px(50)`，`per = px(9.5)`）：
+    /// 96 DPI 100% → col 282 / per 10 → 28；120 DPI 125% → 352 / 12 → 29；
+    /// 144 DPI 150% → 423 / 14 → 30；192 DPI 200% → 564 / 19 → 29。
+    /// 只用于「后缀装不下就返回空串」的兜底，不参与精确排版。
+    fn compact_budget_chars(&self) -> usize {
+        let col = self.cw - self.px(50.0);
+        let per = self.px(9.5).max(1) as usize;
+        (col.max(0) as usize) / per
     }
 
     fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: COLORREF) {
@@ -526,6 +543,11 @@ impl Render {
     }
 
     fn compact_body(&mut self, m: &Metrics, o: &ViewOptions) {
+        // 紧凑后缀：对已格式化好的速率串做一次整数字符预算比较，不重建速率格式化；
+        // 现有 `format!` 每帧照常重建（与现状一致），后缀选择本身零堆分配。
+        let net_down = fmt_rate(m.net_down_bps);
+        let net_up = fmt_rate(m.net_up_bps);
+        let net_suffix = compact_suffix(m.net_unreliable, &net_down, &net_up, self.compact_budget_chars());
         let rows: Vec<(&str, String, COLORREF, f32)> = vec![
             (
                 "CPU",
@@ -565,7 +587,7 @@ impl Render {
             ),
             (
                 "网络",
-                format!("↓ {}   ↑ {}", fmt_rate(m.net_down_bps), fmt_rate(m.net_up_bps)),
+                format!("↓ {}   ↑ {}{}", net_down, net_up, net_suffix),
                 C_DOWN,
                 ((m.net_down_bps + m.net_up_bps) as f64 / (1024.0 * 1024.0)).min(100.0) as f32,
             ),
@@ -780,6 +802,16 @@ impl Render {
             &format!("本会话累计  ↓ {}   ↑ {}", fmt_bytes(m.net_session_down), fmt_bytes(m.net_session_up)),
             "",
         );
+        // 条件行：仅 `net_unreliable` 翻转沿重算缓存，稳定态复用静态串；false 当帧不画、不占高度。
+        let want = net_unreliable_line(m.net_unreliable);
+        if want != self.net_line {
+            self.net_line = want;
+        }
+        if let Some(line) = self.net_line {
+            let h_line = self.px(18.0);
+            self.text(self.pad, self.y, self.cw, h_line, line, F_SMALL, SUB, false);
+            self.y += h_line;
+        }
         self.separator();
 
         // ---- Processes ----
